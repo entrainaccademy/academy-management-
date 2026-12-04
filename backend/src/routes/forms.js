@@ -1,0 +1,14 @@
+import { Router } from "express";
+import { requireAuth, requirePermission } from "../middleware/auth.js";
+import { validateBody } from "../middleware/validate.js";
+import { createFormSchema, updateFormSchema } from "../validators/forms.js";
+import { listForms, getForm, getFormVersion, createForm, updateForm, publishForm, duplicateForm } from "../controllers/forms.js";
+const router = Router(); router.use(requireAuth);
+router.get("/", requirePermission("forms.read"), listForms);
+router.get("/versions/:id", requirePermission("forms.read"), getFormVersion);
+router.get("/:id", requirePermission("forms.read"), getForm);
+router.post("/", requirePermission("forms.manage"), validateBody(createFormSchema), createForm);
+router.patch("/:id", requirePermission("forms.manage"), validateBody(updateFormSchema), updateForm);
+router.post("/:id/publish", requirePermission("forms.manage"), publishForm);
+router.post("/:id/duplicate", requirePermission("forms.manage"), duplicateForm);
+export default router;

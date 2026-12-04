@@ -1,0 +1,4 @@
+import { notFound, redirect } from "next/navigation";
+import { getStaffSession } from "@/services/auth";
+import { RegistrationManagement } from "@/features/registration/registration-management";
+export default async function RegistrationsPage() { const user = await getStaffSession(); if (!user) redirect("/login"); if (user.mustChangePassword) redirect("/change-password"); const has = (permission) => user.permissions.includes("*") || user.permissions.includes(permission); if (!has("registrations.read") || !has("admissions.read")) notFound(); return <div><h1 className="font-sans text-4xl text-foreground">Registrations</h1><p className="mb-8 mt-3 text-sm text-stone-500">Issue individual links and review submitted forms.</p><RegistrationManagement canManage={has("registrations.manage")} canVerify={has("registrations.verify")} /></div>; }

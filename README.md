@@ -1,36 +1,35 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+# Entrain Academy Management System
 
-## Getting Started
+Phase 01 foundation and Phase 02 database model layer for a standalone student management system. Next.js runs at the project root; Express and Socket.IO run in `backend/`. Business modules are planned but not active.
 
-First, run the development server:
+Phase 03 adds staff authentication, users and roles. Students still have no login accounts.
 
-```bash
+## Setup
+
+Use Node.js 22 or newer. Run `npm install` at the root and `npm install` in `backend`. Copy `.env.example` to `.env.local`, and `backend/.env.example` to `backend/.env` if those local files do not exist. Set `MONGODB_URI` to a dedicated MongoDB Atlas database connection string. Set a random `JWT_SECRET` of at least 32 characters for staff sessions. The local ignored `backend/.env` was configured for development; set secrets separately in each deployment environment. The configured frontend origin is `http://localhost:3000`; adjust `CLIENT_URL` and `NEXT_PUBLIC_API_URL` if hosts differ. Never commit real `.env` files.
+
+For Atlas, create a dedicated project or cluster for this application. Create a database user with `readWrite` on the dedicated application database, and allow the backend host's current IP address in Atlas Network Access. In Atlas, choose **Connect → Drivers → Node.js** and copy the SRV connection string. Put it in `MONGODB_URI` in `backend/.env`, replacing `<password>` and setting a dedicated database path such as `/entrain_academy`; percent-encode special characters in the password. Keep the URI in this ignored file or a deployment secret manager; do not paste it into frontend configuration or commit it. Start the backend and request `/api/health`: HTTP 200 with `database: connected` confirms connectivity. HTTP 503 means the URI, network access, credentials, or Atlas availability still needs attention. If Atlas automatically created an `Atlas Admin` user, replace it with a user limited to the application database before routine use.
+
+## Run
+
+In separate terminals:
+
+```sh
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run dev:backend
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Frontend: `http://localhost:3000` by default. Backend health: `http://localhost:5000/api/health`. Health returns HTTP 503 and `database: unavailable` until MongoDB connects; the landing page displays the connection state.
 
-You can start editing the page by modifying `app/page.js`. The page auto-updates as you edit the file.
+Staff sign-in is at `http://localhost:3000/login`. If starting with an empty database, run `npm --prefix backend run bootstrap:admin -- admin@example.com "Super Admin"` once. The command generates a strong temporary password and prints it once in the local terminal. The initial development account has already been created; do not rerun bootstrap. Its temporary password is in the Git-ignored `backend/.bootstrap-admin-password` file. Open that file locally, sign in, change the password when prompted, then delete the file. Do not send the password through chat or commit it.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Checks
 
-## Learn More
+```sh
+npm run lint
+npm run build
+npm --prefix backend run lint
+npm --prefix backend test
+```
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+See `docs/` for architecture, requirements, and roadmap.

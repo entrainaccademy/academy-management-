@@ -1,0 +1,16 @@
+import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { requireAuth, requirePermission } from "../middleware/auth.js";
+import { validateBody } from "../middleware/validate.js";
+import { saveRegistrationSchema } from "../validators/registration.js";
+import { createRegistrationLink, revokeRegistrationLinks, getRegistration, saveRegistration, reviewRegistration, getRegistrationResponse } from "../controllers/registration.js";
+import { reviewRegistrationSchema } from "../validators/registration-review.js";
+export const staffRegistrationRouter = Router(); staffRegistrationRouter.use(requireAuth);
+staffRegistrationRouter.post("/:id/link", requirePermission("registrations.manage"), createRegistrationLink);
+staffRegistrationRouter.post("/:id/revoke", requirePermission("registrations.manage"), revokeRegistrationLinks);
+staffRegistrationRouter.get("/:id/response", requirePermission("registrations.read"), getRegistrationResponse);
+staffRegistrationRouter.patch("/:id/review", requirePermission("registrations.verify"), validateBody(reviewRegistrationSchema), reviewRegistration);
+export const publicRegistrationRouter = Router();
+publicRegistrationRouter.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false }));
+publicRegistrationRouter.get("/access", getRegistration);
+publicRegistrationRouter.post("/save", validateBody(saveRegistrationSchema), saveRegistration);

@@ -1,0 +1,12 @@
+import { Router } from "express";
+import { requireAuth, requirePermission } from "../middleware/auth.js";
+import { validateBody } from "../middleware/validate.js";
+import { createPaymentSchema } from "../validators/payments.js";
+import { listPayments, getLedger, createPayment, correctPayment } from "../controllers/payments.js";
+import { correctPaymentSchema } from "../validators/corrections.js";
+const router = Router(); router.use(requireAuth);
+router.get("/", requirePermission("payments.read"), listPayments);
+router.get("/ledger/:id", requirePermission("payments.read"), getLedger);
+router.post("/", requirePermission("payments.manage"), validateBody(createPaymentSchema), createPayment);
+router.post("/:id/correct", requirePermission("payments.manage"), validateBody(correctPaymentSchema), correctPayment);
+export default router;

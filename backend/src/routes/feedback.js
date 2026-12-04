@@ -1,0 +1,13 @@
+import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { requireAuth, requirePermission } from "../middleware/auth.js";
+import { validateBody } from "../middleware/validate.js";
+import { saveRegistrationSchema } from "../validators/registration.js";
+import { createFeedbackLink, revokeFeedbackLinks, getFeedback, saveFeedback, getSubmittedFeedback } from "../controllers/feedback.js";
+export const staffFeedbackRouter = Router(); staffFeedbackRouter.use(requireAuth);
+staffFeedbackRouter.post("/:id/link", requirePermission("feedback.manage"), createFeedbackLink);
+staffFeedbackRouter.post("/:id/revoke", requirePermission("feedback.manage"), revokeFeedbackLinks);
+staffFeedbackRouter.get("/:id/response", requirePermission("feedback.read"), getSubmittedFeedback);
+export const publicFeedbackRouter = Router(); publicFeedbackRouter.use(rateLimit({ windowMs: 15 * 60000, limit: 120, standardHeaders: "draft-8", legacyHeaders: false }));
+publicFeedbackRouter.get("/access", getFeedback);
+publicFeedbackRouter.post("/save", validateBody(saveRegistrationSchema), saveFeedback);

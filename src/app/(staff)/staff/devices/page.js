@@ -1,0 +1,4 @@
+import { notFound, redirect } from "next/navigation";
+import { getStaffSession } from "@/services/auth";
+import { DeviceManagement } from "@/features/devices/device-management";
+export default async function DevicesPage() { const user = await getStaffSession(); if (!user) redirect("/login"); if (user.mustChangePassword) redirect("/change-password"); const has = (permission) => user.permissions.includes("*") || user.permissions.includes(permission); if (!has("devices.read") || !has("admissions.read")) notFound(); return <div><h1 className="font-sans text-4xl text-foreground">Devices</h1><p className="mb-8 mt-3 text-sm text-stone-500">Pair tablets and assign supervised registration sessions.</p><DeviceManagement canManage={has("devices.manage")} canAssign={has("sessions.manage")} /></div>; }

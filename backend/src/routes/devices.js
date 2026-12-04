@@ -1,0 +1,15 @@
+import { Router } from "express";
+import rateLimit from "express-rate-limit";
+import { requireAuth, requirePermission } from "../middleware/auth.js";
+import { validateBody } from "../middleware/validate.js";
+import { createDeviceSchema, pairDeviceSchema, assignDeviceSchema } from "../validators/devices.js";
+import { listDevices, createDevice, pairDevice, deviceState, assignDevice, terminateDevice, revokeDevice } from "../controllers/devices.js";
+export const staffDevicesRouter = Router(); staffDevicesRouter.use(requireAuth);
+staffDevicesRouter.get("/", requirePermission("devices.read"), listDevices);
+staffDevicesRouter.post("/", requirePermission("devices.manage"), validateBody(createDeviceSchema), createDevice);
+staffDevicesRouter.post("/:id/assign", requirePermission("sessions.manage"), validateBody(assignDeviceSchema), assignDevice);
+staffDevicesRouter.post("/:id/terminate", requirePermission("sessions.manage"), terminateDevice);
+staffDevicesRouter.post("/:id/revoke", requirePermission("devices.manage"), revokeDevice);
+export const kioskDevicesRouter = Router();
+kioskDevicesRouter.post("/pair", rateLimit({ windowMs: 15 * 60000, limit: 10, standardHeaders: "draft-8", legacyHeaders: false }), validateBody(pairDeviceSchema), pairDevice);
+kioskDevicesRouter.get("/state", deviceState);
