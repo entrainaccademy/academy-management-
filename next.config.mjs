@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // allowedDevOrigins: [],
+  allowedDevOrigins: ["192.168.220.47"],
   /* config options here */
   headers() {
     return [{ source: "/:purpose(register|feedback)/:token", headers: [

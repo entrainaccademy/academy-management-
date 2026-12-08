@@ -21,6 +21,8 @@ import { staffDevicesRouter, kioskDevicesRouter } from "./routes/devices.js";
 import { staffFeedbackRouter, publicFeedbackRouter } from "./routes/feedback.js";
 import searchRouter from "./routes/search.js";
 import { auditRouter, reportsRouter } from "./routes/insights.js";
+import settingsRouter from "./routes/settings.js";
+import enquiriesRouter from "./routes/enquiries.js";
 
 export const app = express();
 app.disable("x-powered-by");
@@ -50,5 +52,7 @@ app.use("/api/v1/feedback", requireDatabase, publicFeedbackRouter);
 app.use("/api/v1/search", requireDatabase, searchRouter);
 app.use("/api/v1/audit-logs", requireDatabase, auditRouter);
 app.use("/api/v1/reports", requireDatabase, reportsRouter);
+app.use("/api/v1/settings", requireDatabase, settingsRouter);
+app.use("/api/v1/enquiries", requireDatabase, enquiriesRouter);
 app.use("/api", notFound);
 app.use(errorHandler);

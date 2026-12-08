@@ -6,3 +6,4 @@ export { RegistrationDevice, RegistrationSession, AccessToken } from "./access.j
 export { Role, User, AuditLog } from "./identity.js";
 export { Document, Setting, ImportJob } from "./operations.js";
 export { SearchRecord } from "./search.js";
+export { Enquiry } from "./enquiries.js";

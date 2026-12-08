@@ -7,5 +7,6 @@ export const PERMISSIONS = Object.freeze([
   "payments.read", "payments.manage", "payments.refund",
   "feedback.read", "feedback.manage", "forms.read", "forms.manage",
   "devices.read", "devices.manage", "sessions.monitor", "sessions.manage",
+  "enquiries.read", "enquiries.manage", "enquiries.view_id",
   "search.use", "reports.read", "imports.manage", "documents.read", "documents.manage", "settings.manage",
 ]);

@@ -1,6 +1,128 @@
 "use client";
+import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
+import { Notify, useToast } from "@/components/ui/toast";
+import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { usePaged } from "@/components/ui/pagination";
+import { Select } from "@/components/ui/input";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { titleCase } from "@/utils/format";
+import { copyText } from "@/utils/clipboard";
+import { RowMenu } from "@/components/ui/row-menu";
+import { IconButton } from "@/components/ui/icon-button";
+import { openPrintWindow, renderAnswersPrint } from "@/utils/print-answers";
+import { ACADEMY_NAME } from "@/constants/branding";
+import { formatAnswer } from "@/utils/print-answers";
 const primary = "rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-[#9a3412] disabled:opacity-50";
 const secondary = "rounded-lg border border-stone-300 px-3 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-50";
-export function RegistrationManagement({ canManage, canVerify }) { const [items, setItems] = useState([]); const [link, setLink] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [response, setResponse] = useState(null); async function refresh() { setItems((await apiRequest("/v1/admissions")).items); } useEffect(() => { let active = true; apiRequest("/v1/admissions").then((data) => { if (active) setItems(data.items); }).catch((failure) => { if (active) setError(failure.message); }); return () => { active = false; }; }, []); async function view(item) { setError(""); try { setResponse(await apiRequest(`/v1/registration-links/${item.id}/response`)); } catch (failure) { setError(failure.message); } } async function generate(item) { setBusy(true); setError(""); setNotice(""); setLink(""); try { const result = await apiRequest(`/v1/registration-links/${item.id}/link`, { method: "POST" }); setLink(`${window.location.origin}/register/${result.token}`); setNotice(`Link for ${item.student.fullName} expires in 7 days. Copy it now; it will not be shown again.`); } catch (failure) { setError(failure.message); } finally { setBusy(false); } } async function revoke(item) { if (!window.confirm(`Revoke registration links for ${item.student.fullName}?`)) return; setBusy(true); setError(""); try { await apiRequest(`/v1/registration-links/${item.id}/revoke`, { method: "POST" }); setLink(""); setNotice("Links revoked."); } catch (failure) { setError(failure.message); } finally { setBusy(false); } } async function review(item, status) { setBusy(true); setError(""); try { await apiRequest(`/v1/registration-links/${item.id}/review`, { method: "PATCH", body: JSON.stringify({ status }) }); await refresh(); setNotice("Registration status updated."); } catch (failure) { setError(failure.message); } finally { setBusy(false); } } return <div className="space-y-6">{error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-800">{error}</p>}{notice && <p role="status" className="rounded-lg bg-primary-soft p-4 text-sm text-primary">{notice}</p>}{link && <div className="rounded-xl border border-primary/20 bg-white p-5"><p className="text-xs font-semibold text-stone-500">Private registration link</p><p className="mt-2 break-all font-mono text-sm text-foreground">{link}</p><button type="button" className={`${primary} mt-4`} onClick={() => navigator.clipboard.writeText(link)}>Copy link</button></div>}{response && <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><div className="flex justify-between"><div><h2 className="font-sans text-2xl text-foreground">Registration answers</h2><p className="text-xs text-stone-500">{response.studentName} · {response.enrollmentId} · revision {response.revision}</p></div><button type="button" className={secondary} onClick={() => setResponse(null)}>Close</button></div><dl className="mt-5 divide-y divide-stone-100">{response.fields.filter((field) => field.type !== "section").map((field) => <div key={field.fieldId} className="grid gap-1 py-3 sm:grid-cols-2"><dt className="text-sm text-stone-500">{field.label}</dt><dd className="text-sm font-medium text-foreground">{Array.isArray(response.answers[field.fieldId]) ? response.answers[field.fieldId].join(", ") : String(response.answers[field.fieldId] ?? "—")}</dd></div>)}</dl></section>}<section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm"><div className="border-b border-stone-100 px-6 py-5"><h2 className="font-sans text-2xl text-foreground">Registration desk</h2><p className="mt-1 text-xs text-stone-500">Generate individual links after publishing a registration form.</p></div>{items.length ? <div className="divide-y divide-stone-100">{items.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-4 px-6 py-4"><div><p className="font-semibold text-foreground">{item.student.fullName}</p><p className="mt-1 text-xs text-stone-500">{item.enrollmentId} · {item.course.name} · <span className="capitalize">{item.registrationStatus.replaceAll("_", " ")}</span></p></div><div className="flex flex-wrap gap-2"><button type="button" disabled={busy} className={secondary} onClick={() => view(item)}>View answers</button>{canManage && item.status !== "cancelled" && <><button type="button" disabled={busy} className={primary} onClick={() => generate(item)}>Create link</button><button type="button" disabled={busy} className={secondary} onClick={() => revoke(item)}>Revoke</button></>}{canVerify && item.registrationStatus === "submitted" && <button type="button" disabled={busy} className={secondary} onClick={() => review(item, "under_review")}>Review</button>}{canVerify && ["submitted", "under_review"].includes(item.registrationStatus) && <><button type="button" disabled={busy} className={secondary} onClick={() => review(item, "verified")}>Verify</button><button type="button" disabled={busy} className={secondary} onClick={() => review(item, "correction_required")}>Request correction</button></>}</div></div>)}</div> : <p className="px-6 py-12 text-center text-sm text-stone-500">No admissions to register yet.</p>}</section></div>; }
+export function RegistrationManagement({ title = "Registrations", canManage, canVerify, children }) {
+  const { confirm } = useToast();
+  const [batchFilter, setBatchFilter] = useState("");
+  const filters = useListFilters();
+  const [bulk, setBulk] = useState(null);
+  const [viewingId, setViewingId] = useState(""); const [items, setItems] = useState([]); const [link, setLink] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [response, setResponse] = useState(null); async function refresh() { setItems((await apiRequest("/v1/admissions")).items); } useEffect(() => { let active = true; apiRequest("/v1/admissions").then((data) => { if (active) setItems(data.items); }).catch((failure) => { if (active) setError(failure.message); }); return () => { active = false; }; }, []); async function view(item) { setError(""); try { setResponse(await apiRequest(`/v1/registration-links/${item.id}/response`)); setViewingId(item.id); } catch (failure) { setError(failure.message); } } async function generate(item) { setBusy(true); setError(""); setNotice(""); setLink(""); try { const result = await apiRequest(`/v1/registration-links/${item.id}/link`, { method: "POST" }); setLink(`${window.location.origin}/register/${result.token}`); setNotice(`Link for ${item.student.fullName} expires in 7 days. Copy it now; it will not be shown again.`); } catch (failure) { setError(/Publish a registration form/i.test(failure.message) ? "No published registration form covers this student's course or batch yet. Open Form builder, create a Registration form, assign it to this course, and click Publish. Then try Create link again." : failure.message); } finally { setBusy(false); } } async function revoke(item) { if (!(await confirm({ message: `Revoke registration links for ${item.student.fullName}?`, confirmLabel: "Yes, continue", danger: true }))) return; setBusy(true); setError(""); try { await apiRequest(`/v1/registration-links/${item.id}/revoke`, { method: "POST" }); setLink(""); setNotice("Links revoked."); } catch (failure) { setError(failure.message); } finally { setBusy(false); } } async function review(item, status) { setBusy(true); setError(""); try { await apiRequest(`/v1/registration-links/${item.id}/review`, { method: "PATCH", body: JSON.stringify({ status }) }); await refresh(); setNotice("Registration status updated."); } catch (failure) { setError(failure.message); } finally { setBusy(false); } } useEffect(() => {
+    if (!response || !viewingId) return;
+    const timer = setInterval(() => { apiRequest(`/v1/registration-links/${viewingId}/response`).then((fresh) => setResponse((current) => (current && fresh.revision !== current.revision ? fresh : current))).catch(() => {}); }, 4000);
+    return () => clearInterval(timer);
+  }, [response, viewingId]);
+  function printAnswers() {
+    const win = openPrintWindow();
+    if (!win) { setError("Allow pop-ups for this site to print."); return; }
+    renderAnswersPrint(win, { academyName: ACADEMY_NAME, heading: "Student registration", subtitle: `${response.studentName} · ${response.enrollmentId} · ${response.courseName}`, fields: response.fields, answers: response.answers });
+  }
+  const batchOptions = [...new Map(items.map((item) => [item.batch.id, item.batch.name])).entries()];
+  const filtered = items.filter((item) => (!batchFilter || item.batch.id === batchFilter) && passesFilters(filters, { courseIds: item.course.id, date: item.admissionDate }));
+  const { rows, controls } = usePaged(filtered, 15, `${batchFilter}|${filters.key}`);
+  const pending = filtered.filter((item) => item.status !== "cancelled" && !["submitted", "under_review", "verified"].includes(item.registrationStatus));
+  const whatsapp = (item, url) => { const digits = String(item.student.primaryPhone || "").replace(/\D/g, ""); const phone = digits.length === 10 ? `91${digits}` : digits; return `https://wa.me/${phone}?text=${encodeURIComponent(`Hello ${item.student.fullName}, please complete your registration for ${item.course.name}: ${url}`)}`; };
+  async function bulkLinks() {
+    if (!(await confirm({ title: "Create links for this batch?", message: `Create a private registration link for each of ${pending.length} student(s) who haven't submitted yet?`, confirmLabel: "Create links" }))) return;
+    setBusy(true); setError(""); setNotice(""); setBulk({ rows: [], running: true });
+    const created = [];
+    for (const item of pending) {
+      try { const result = await apiRequest(`/v1/registration-links/${item.id}/link`, { method: "POST" }); created.push({ item, url: `${window.location.origin}/register/${result.token}` }); } catch (failure) { created.push({ item, error: failure.message }); }
+      setBulk({ rows: [...created], running: true });
+    }
+    setBulk({ rows: created, running: false }); setBusy(false);
+  }
+  async function copyAll() { const text = bulk.rows.filter((row) => row.url).map((row) => `${row.item.student.fullName}: ${row.url}`).join("\n"); setNotice(""); setNotice((await copyText(text)) ? "All links copied." : "Could not copy automatically."); }
+  return (
+    <div>
+      <Notify error={error} /><Notify notice={notice} />
+      <PageHeader title={title} />
+      {children}
+      <section className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-100 p-4">
+          <Select value={batchFilter} onChange={(event) => setBatchFilter(event.target.value)} aria-label="Filter by batch" className="h-10 w-72 max-w-full"><option value="">All batches</option>{batchOptions.map(([id, name]) => <option key={id} value={id}>{name}</option>)}</Select>
+          <FilterFields filters={filters} courses={courseOptions(items, (item) => item.course)} label="Admitted" onClear={() => setBatchFilter("")} />
+          <ExportButton filename="registrations" rows={filtered} columns={[["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Batch", (r) => r.batch.name], ["Registration", (r) => r.registrationStatus]]} />
+          {canManage && batchFilter && <Button type="button" disabled={busy || !pending.length} onClick={bulkLinks}>Create links for this batch ({pending.length})</Button>}
+        </div>
+        {rows.length ? (
+          <Table className="min-w-[760px]">
+            <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Student</TableHead><TableHead>Course</TableHead><TableHead>Registration</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {rows.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="pl-5"><p className="font-semibold text-stone-900">{item.student.fullName}</p><p className="text-xs text-stone-500">{item.enrollmentId}</p></TableCell>
+                  <TableCell>{titleCase(item.course.name)}</TableCell>
+                  <TableCell><Badge variant={item.registrationStatus === "verified" ? "success" : item.registrationStatus === "correction_required" ? "danger" : item.registrationStatus === "pending" ? "warning" : "info"}>{item.registrationStatus.replaceAll("_", " ")}</Badge></TableCell>
+                  <TableCell className="pr-5"><div className="flex justify-end gap-2">
+                    <IconButton kind="view" label="View answers" disabled={busy} onClick={() => view(item)} />
+                    <RowMenu items={[
+                      { label: "Create link", onClick: () => generate(item), hidden: !canManage || item.status === "cancelled", disabled: busy },
+                      { label: "Revoke link", onClick: () => revoke(item), hidden: !canManage || item.status === "cancelled", disabled: busy },
+                      { label: "Review", onClick: () => review(item, "under_review"), hidden: !canVerify || item.registrationStatus !== "submitted", disabled: busy },
+                      { label: "Verify", onClick: () => review(item, "verified"), hidden: !canVerify || !["submitted", "under_review"].includes(item.registrationStatus), disabled: busy },
+                      { label: "Request correction", onClick: () => review(item, "correction_required"), hidden: !canVerify || !["submitted", "under_review"].includes(item.registrationStatus), disabled: busy },
+                    ]} />
+                  </div></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <p className="px-6 py-14 text-center text-sm text-stone-500">No admissions to register yet.</p>}
+        {controls}
+      </section>
+
+      <Dialog open={!!bulk} onOpenChange={(open) => { if (!open && !bulk?.running) setBulk(null); }}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader><DialogTitle>Registration links</DialogTitle><DialogDescription>{bulk?.running ? "Creating links…" : "Links are shown once. Copy them or send each on WhatsApp now."}</DialogDescription></DialogHeader>
+          <DialogBody className="p-0">
+            <Table>
+              <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-6">Student</TableHead><TableHead>Phone</TableHead><TableHead className="pr-6 text-right">Send</TableHead></TableRow></TableHeader>
+              <TableBody>{bulk?.rows.map((row) => (
+                <TableRow key={row.item.id}>
+                  <TableCell className="pl-6 font-medium">{row.item.student.fullName}</TableCell>
+                  <TableCell>{row.item.student.primaryPhone}</TableCell>
+                  <TableCell className="pr-6"><div className="flex justify-end gap-2">{row.url ? <><Button type="button" variant="outline" onClick={async () => { setNotice(""); setNotice((await copyText(row.url)) ? `Link copied for ${row.item.student.fullName}.` : "Could not copy automatically."); }}>Copy link</Button><Button asChild><a href={whatsapp(row.item, row.url)} target="_blank" rel="noreferrer">WhatsApp</a></Button></> : <span className="text-xs text-red-700">{row.error}</span>}</div></TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </Table>
+          </DialogBody>
+          <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" disabled={bulk?.running || !bulk?.rows.some((row) => row.url)} onClick={copyAll}>Copy all</Button><Button type="button" className="h-11 px-6" disabled={bulk?.running} onClick={() => setBulk(null)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!link} onOpenChange={(open) => { if (!open) setLink(""); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader><DialogTitle>Private registration link</DialogTitle><DialogDescription>Shown once. Copy it now and send it to the student.</DialogDescription></DialogHeader>
+          <DialogBody><p className="break-all rounded-lg bg-stone-50 p-3 font-mono text-sm text-stone-900">{link}</p></DialogBody>
+          <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" onClick={() => setLink("")}>Close</Button><Button type="button" className="h-11 px-6" onClick={async () => { setNotice(""); setNotice((await copyText(link)) ? "Link copied." : "Could not copy automatically. Select the link and copy it by hand."); }}>Copy link</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!response} onOpenChange={(open) => { if (!open) { setResponse(null); setViewingId(""); } }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader><DialogTitle>Registration answers</DialogTitle><DialogDescription>{response?.studentName} · {response?.enrollmentId} · revision {response?.revision} · refreshes automatically</DialogDescription></DialogHeader>
+          <DialogBody>{response && <dl className="divide-y divide-stone-100">{response.fields.filter((field) => field.type !== "section").map((field) => <div key={field.fieldId} className="grid gap-1 py-3 sm:grid-cols-2"><dt className="text-sm text-stone-500">{field.label}</dt><dd className="text-sm font-medium text-stone-900">{formatAnswer(response.answers[field.fieldId])}</dd></div>)}</dl>}</DialogBody>
+          <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" onClick={printAnswers}>Print / Save as PDF</Button><Button type="button" className="h-11 px-6" onClick={() => setResponse(null)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

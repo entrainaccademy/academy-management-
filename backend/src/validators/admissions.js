@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 const id = z.string().regex(/^[a-f\d]{24}$/i);
-const phone = z.string().regex(/^\+?[\d\s()-]{7,20}$/);
+import { phone } from "./phone.js";
 const optional = (max) => z.string().trim().max(max).optional();
 
 export const createStudentSchema = z.strictObject({
@@ -14,10 +14,10 @@ export const updateStudentSchema = createStudentSchema.partial().refine((value) 
 export const createAdmissionSchema = z.strictObject({
   existingStudentId: id.optional(), student: createStudentSchema.optional(), courseId: id, batchId: id,
   admissionDate: z.iso.datetime({ offset: true }), feeBeforeDiscountPaise: z.number().int().nonnegative().safe(),
-  approvedDiscountPaise: z.number().int().nonnegative().safe().default(0), notes: optional(2000),
+  approvedDiscountPaise: z.number().int().nonnegative().safe().default(0), accommodation: z.boolean().default(false), notes: optional(2000),
   idempotencyKey: z.uuid(),
 }).refine((value) => !!value.existingStudentId !== !!value.student && value.approvedDiscountPaise <= value.feeBeforeDiscountPaise);
 
 export const updateAdmissionSchema = z.strictObject({
-  batchId: id.optional(), status: z.enum(["confirmed", "ongoing", "completed", "cancelled"]).optional(), notes: optional(2000),
+  batchId: id.optional(), status: z.enum(["confirmed", "ongoing", "completed", "cancelled"]).optional(), notes: optional(2000), accommodation: z.boolean().optional(), feeBeforeDiscountPaise: z.number().int().nonnegative().safe().optional(), approvedDiscountPaise: z.number().int().nonnegative().safe().optional(),
 }).refine((value) => Object.keys(value).length > 0);

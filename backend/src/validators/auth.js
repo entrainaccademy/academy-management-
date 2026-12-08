@@ -7,5 +7,5 @@ export const loginSchema = z.strictObject({
 
 export const changePasswordSchema = z.strictObject({
   currentPassword: z.string().min(1),
-  newPassword: z.string().min(12).max(128).regex(/[A-Za-z]/).regex(/[0-9]/),
+  newPassword: z.string().min(1).max(128),
 });

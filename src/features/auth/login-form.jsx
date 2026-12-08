@@ -6,6 +6,7 @@ import { Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiRequest } from "@/lib/api-client";
 import { staffLandingPath } from "@/lib/auth-navigation";
+import { Notify } from "@/components/ui/toast";
 
 const inputClass = "w-full rounded-lg border border-stone-300 bg-surface py-4 pl-11 pr-3 text-sm text-foreground placeholder:text-muted focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary";
 
@@ -42,7 +43,7 @@ export function LoginForm() {
           {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
         </button>
       </div>
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-danger">{error}</p>}
+      <Notify error={error} />
       <Button type="submit" disabled={busy} className="mt-2 w-full rounded-lg bg-primary py-4 text-base font-semibold hover:bg-primary-hover">{busy ? <><Loader2 size={16} className="mr-2 animate-spin" aria-hidden="true" />Signing in…</> : "Sign in"}</Button>
     </form>
   );

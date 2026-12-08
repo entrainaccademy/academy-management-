@@ -18,11 +18,13 @@ test("passwords are hashed and staff JWTs enforce signature and expiry", async (
   assert.throws(() => verifyStaffToken(`${token}corrupted`));
 });
 
-test("request schemas reject weak passwords, unknown permissions and extra fields", () => {
+test("request schemas accept any non-empty password but reject empty ones, unknown permissions and extra fields", () => {
   assert.equal(loginSchema.safeParse({ email: "staff@example.com", password: "pw" }).success, true);
   assert.equal(loginSchema.safeParse({ email: "staff@example.com", password: "pw", role: "admin" }).success, false);
-  assert.equal(changePasswordSchema.safeParse({ currentPassword: "old", newPassword: "short123" }).success, false);
-  assert.equal(createUserSchema.safeParse({ fullName: "Staff", email: "staff@example.com", initialPassword: "weak", roles: ["507f1f77bcf86cd799439011"] }).success, false);
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: "old", newPassword: "short" }).success, true);
+  assert.equal(changePasswordSchema.safeParse({ currentPassword: "old", newPassword: "" }).success, false);
+  assert.equal(createUserSchema.safeParse({ fullName: "Staff", email: "staff@example.com", initialPassword: "abc", roles: ["507f1f77bcf86cd799439011"] }).success, true);
+  assert.equal(createUserSchema.safeParse({ fullName: "Staff", email: "staff@example.com", initialPassword: "", roles: ["507f1f77bcf86cd799439011"] }).success, false);
   assert.equal(createRoleSchema.safeParse({ key: "reader", name: "Reader", permissions: ["everything"] }).success, false);
 });
 

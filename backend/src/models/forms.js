@@ -21,6 +21,7 @@ const formSchema = new mongoose.Schema({
   status: { type: String, enum: ["draft", "published", "archived"], default: "draft" },
   draftFields: { type: [fieldSchema], default: [] },
   currentVersion: { type: objectId, ref: "FormVersion" },
+  allCourses: { type: Boolean, default: false },
   courses: [{ type: objectId, ref: "Course" }],
   batches: [{ type: objectId, ref: "Batch" }],
 }, { timestamps: true });

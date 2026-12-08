@@ -7,7 +7,7 @@ const date = z.iso.datetime({ offset: true });
 
 export const createCourseSchema = z.strictObject({
   name: text(120), category: optionalText(80).optional(), description: optionalText(2000).optional(),
-  duration: optionalText(80).optional(), standardFeePaise: z.number().int().nonnegative().safe(),
+  duration: optionalText(80).optional(), durationDays: z.number().int().min(1).max(365).optional(), standardFeePaise: z.number().int().nonnegative().safe(), stayFeePaise: z.number().int().nonnegative().safe().optional(),
   isActive: z.boolean().optional(),
 });
 export const updateCourseSchema = createCourseSchema.partial().refine((value) => Object.keys(value).length > 0);

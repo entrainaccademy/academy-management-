@@ -75,3 +75,10 @@ Student `GET /api/v1/registration/access` and `POST /api/v1/registration/save` u
 Staff `GET /api/v1/devices`, `POST /api/v1/devices`, `POST /:id/assign`, `POST /:id/terminate`, and `POST /:id/revoke` require device or session permissions. Public `POST /api/v1/kiosk/pair` accepts a temporary code and sets an HTTP-only device credential; `GET /api/v1/kiosk/state` requires that credential. A paired kiosk can use the registration access/save endpoints through its active device session without a student link token.
 
 Socket.IO authenticates staff or paired devices from cookies. `session:watch` joins an active registration session only for staff with `sessions.monitor`; `registration:revision` carries server-persisted answers and revision; `session:ended` closes monitoring; `session:changed` prompts the kiosk to refresh. Feedback answers are never sent to this staff monitoring room.
+
+## Insights and settings endpoints
+
+- `GET /api/v1/reports/summary` (`reports.read`): totals, fees due/collected/outstanding, admissions by month, per-course and per-batch figures, registration status counts.
+- `GET /api/v1/audit-logs?page=&limit=&action=&entityType=` (`audit.read`): newest-first activity with actor details.
+- `GET /api/v1/settings/academy` (any signed-in staff) and `PUT /api/v1/settings/academy` (`settings.manage`): academy name, address, phone, email and receipt footer, used on printed receipts. Updates are audited as `settings.updated`.
+- `GET /api/v1/search` (`search.use`): see Phase 13; the staff UI is at `/staff/search`.

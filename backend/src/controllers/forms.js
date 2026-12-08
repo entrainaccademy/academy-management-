@@ -1,11 +1,12 @@
 import mongoose from "mongoose";
-import { Form, FormVersion } from "../models/forms.js";
+import { Form, FormVersion, FormResponse } from "../models/forms.js";
+import { AccessToken, RegistrationSession } from "../models/access.js";
 import { Course, Batch } from "../models/academic.js";
 import { AuditLog } from "../models/identity.js";
 import { HttpError } from "../utils/http-error.js";
 
 function validId(id) { if (!mongoose.isValidObjectId(id)) throw new HttpError(400, "VALIDATION_ERROR", "Invalid form ID"); }
-function formData(item) { return { id: String(item._id), type: item.type, title: item.title, status: item.status, draftFields: item.draftFields || [], courses: item.courses.map(String), batches: item.batches.map(String), currentVersion: item.currentVersion ? String(item.currentVersion) : null, updatedAt: item.updatedAt }; }
+function formData(item) { return { id: String(item._id), type: item.type, title: item.title, status: item.status, draftFields: item.draftFields || [], allCourses: !!item.allCourses, courses: item.courses.map(String), batches: item.batches.map(String), currentVersion: item.currentVersion ? String(item.currentVersion) : null, updatedAt: item.updatedAt }; }
 async function validateTargets(courses, batches, session) { if (courses.length !== await Course.countDocuments({ _id: { $in: courses } }).session(session)) throw new HttpError(400, "VALIDATION_ERROR", "Course assignment is invalid"); if (batches.length !== await Batch.countDocuments({ _id: { $in: batches } }).session(session)) throw new HttpError(400, "VALIDATION_ERROR", "Batch assignment is invalid"); }
 export async function listForms(req, res) { const filter = req.query.type && ["registration", "feedback"].includes(req.query.type) ? { type: req.query.type } : {}; const items = await Form.find(filter).sort({ updatedAt: -1 }).lean(); res.json({ data: { items: items.map(formData) }, error: null }); }
 export async function getForm(req, res) { validId(req.params.id); const item = await Form.findById(req.params.id).lean(); if (!item) throw new HttpError(404, "NOT_FOUND", "Form not found"); const versions = await FormVersion.find({ form: item._id }).sort({ version: -1 }).select("version publishedAt").lean(); res.json({ data: { form: formData(item), versions: versions.map((version) => ({ id: String(version._id), version: version.version, publishedAt: version.publishedAt })) }, error: null }); }
@@ -15,3 +16,20 @@ export async function updateForm(req, res) { validId(req.params.id); const sessi
 export async function publishForm(req, res) { validId(req.params.id); const session = await mongoose.startSession(); let form, version; try { await session.withTransaction(async () => { form = await Form.findById(req.params.id).session(session); if (!form) throw new HttpError(404, "NOT_FOUND", "Form not found"); if (form.status === "archived") throw new HttpError(409, "CONFLICT", "Archived forms cannot be published"); if (!form.draftFields.length) throw new HttpError(400, "VALIDATION_ERROR", "Add at least one field before publishing"); const latest = await FormVersion.findOne({ form: form._id }).sort({ version: -1 }).session(session); [version] = await FormVersion.create([{ form: form._id, version: (latest?.version || 0) + 1, fields: form.draftFields, publishedAt: new Date() }], { session }); form.currentVersion = version._id; form.status = "published"; await form.save({ session }); await AuditLog.create([{ actor: req.staffUser._id, action: "form.published", entityType: "Form", entityId: form._id, summary: String(version.version) }], { session }); }); } finally { await session.endSession(); } res.status(201).json({ data: { form: formData(form), version: { id: String(version._id), version: version.version } }, error: null }); }
 
 export async function duplicateForm(req, res) { validId(req.params.id); const source = await Form.findById(req.params.id); if (!source) throw new HttpError(404, "NOT_FOUND", "Form not found"); const session = await mongoose.startSession(); let form; try { await session.withTransaction(async () => { [form] = await Form.create([{ type: source.type, title: `${source.title} (copy)`, draftFields: source.draftFields, courses: source.courses, batches: source.batches, status: "draft" }], { session }); await AuditLog.create([{ actor: req.staffUser._id, action: "form.duplicated", entityType: "Form", entityId: form._id, summary: String(source._id) }], { session }); }); } finally { await session.endSession(); } res.status(201).json({ data: { form: formData(form) }, error: null }); }
+
+export async function deleteForm(req, res) {
+  validId(req.params.id);
+  const form = await Form.findById(req.params.id);
+  if (!form) throw new HttpError(404, "NOT_FOUND", "Form not found");
+  const versionIds = await FormVersion.find({ form: form._id }).distinct("_id");
+  if (versionIds.length) {
+    const inUse = await Promise.all([FormResponse.exists({ formVersion: { $in: versionIds } }), AccessToken.exists({ formVersion: { $in: versionIds } }), RegistrationSession.exists({ formVersion: { $in: versionIds } })]);
+    if (inUse.some(Boolean)) throw new HttpError(409, "CONFLICT", "Students have already used this form, so it cannot be deleted. Archive it instead.");
+  }
+  await Course.updateMany({ registrationForm: form._id }, { $unset: { registrationForm: 1 } });
+  await Course.updateMany({ feedbackForm: form._id }, { $unset: { feedbackForm: 1 } });
+  if (versionIds.length) await FormVersion.collection.deleteMany({ form: form._id });
+  await Form.deleteOne({ _id: form._id });
+  await AuditLog.create({ actor: req.staffUser._id, action: "form.deleted", entityType: "Form", entityId: form._id, summary: form.title });
+  res.json({ data: { deleted: true }, error: null });
+}

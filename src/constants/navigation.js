@@ -27,7 +27,7 @@ export const navigationGroups = [
   { label: "ADMINISTRATION", items: [
     { label: "Users & roles", href: "/staff/users", icon: ShieldCheck, permissions: ["users.manage", "roles.manage"], available: true },
     { label: "Audit logs", href: "/staff/audit-logs", icon: ScrollText, permission: "audit.read", available: true },
-    { label: "Settings", icon: Settings2, permission: "settings.manage" },
+    { label: "Settings", href: "/staff/settings", icon: Settings2, permission: "settings.manage", available: true },
   ] },
   { label: "ACCOUNT", items: [
     { label: "My account", href: "/staff/account", icon: CircleUserRound, available: true },

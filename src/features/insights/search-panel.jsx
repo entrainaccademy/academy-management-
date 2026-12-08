@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { Notify } from "@/components/ui/toast";
 
 const inputClass = "w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15";
 
@@ -40,7 +41,7 @@ export function SearchPanel() {
       <label className="text-xs font-semibold text-stone-600">Batch<select value={batch} onChange={(event) => setBatch(event.target.value)} className={`mt-1 ${inputClass}`}><option value="">All batches</option>{visibleBatches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <button type="submit" disabled={busy} className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50">{busy ? "Searching…" : "Search"}</button>
     </form>
-    {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>}
+    <Notify error={error} />
     {result && <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
       <div className="border-b border-stone-100 px-6 py-4 text-sm text-stone-500">{result.total} {result.total === 1 ? "result" : "results"}{result.total > result.items.length ? ` (showing first ${result.items.length})` : ""}</div>
       {result.items.length ? <ul className="divide-y divide-stone-100">{result.items.map((item) => <li key={item.studentId} className="px-6 py-4">

@@ -1,25 +1,280 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
+import { PhoneInput } from "@/components/ui/phone-input";
+import { useEffect, useMemo, useState } from "react";
+import { Plus, Search } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
-import { formatDate } from "@/utils/format";
+import { formatDate, batchTitle, titleCase } from "@/utils/format";
+import { newUuid } from "@/utils/uuid";
+import { openAgreementWindow, renderAgreement } from "@/utils/agreement";
+import { ACADEMY_NAME } from "@/constants/branding";
+import { Notify, useToast } from "@/components/ui/toast";
+import { PageHeader } from "@/components/layout/page-header";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input, Select, Textarea } from "@/components/ui/input";
+import { Field } from "@/components/ui/label";
+import { usePaged } from "@/components/ui/pagination";
+import { FormDialog } from "@/components/ui/form-dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { IconButton } from "@/components/ui/icon-button";
+import { RowMenu } from "@/components/ui/row-menu";
 
-const field = "w-full rounded-lg border border-stone-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15";
-const primary = "rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#9a3412] disabled:opacity-50";
-const secondary = "rounded-lg border border-stone-300 px-3 py-2 text-sm font-medium text-stone-700 hover:bg-stone-50 disabled:opacity-50";
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const statusVariant = { confirmed: "info", ongoing: "progress", completed: "success", cancelled: "danger" };
 function toPaise(value) { if (!/^\d+(?:\.\d{1,2})?$/.test(String(value))) throw new Error("Enter a valid rupee amount with at most two decimal places."); return Math.round(Number(value) * 100); }
 function todayLocal() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
 
-export function AdmissionManagement({ canManage }) {
-  const [items, setItems] = useState([]); const [courses, setCourses] = useState([]); const [batches, setBatches] = useState([]); const [students, setStudents] = useState([]); const [studentQuery, setStudentQuery] = useState(""); const [studentMode, setStudentMode] = useState("existing"); const [selectedCourse, setSelectedCourse] = useState(""); const [formOpen, setFormOpen] = useState(false); const [loading, setLoading] = useState(true); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState(""); const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+export function AdmissionManagement({ title = "Admissions", canManage, enquiryId = "", studentId = "" }) {
+  const { confirm } = useToast();
+  const [items, setItems] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [studentQuery, setStudentQuery] = useState("");
+  const [studentMode, setStudentMode] = useState("existing");
+  const [selectedCourse, setSelectedCourse] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [requestKey, setRequestKey] = useState(() => newUuid());
+  const [enquiry, setEnquiry] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [search, setSearch] = useState("");
+  const [stay, setStay] = useState("no");
+  const [prefillStudent, setPrefillStudent] = useState("");
+  const [editingAdmission, setEditingAdmission] = useState(null);
+  const [editStay, setEditStay] = useState("no");
+  const [editFee, setEditFee] = useState("");
+  const [editDiscount, setEditDiscount] = useState("0");
+  const [feeOverride, setFeeOverride] = useState(null);
+  const [statusFilter, setStatusFilter] = useState("");
+  const filters = useListFilters();
+  const [viewing, setViewing] = useState(null);
+
+  const nextInterest = enquiry?.interests.find((entry) => !enquiry.convertedCourses.includes(entry.course.id)) || null;
+
+  useEffect(() => { apiRequest("/v1/settings/academy").then((data) => setProfile(data.profile)).catch(() => {}); }, []);
+  useEffect(() => {
+    if (!enquiryId) return;
+    let active = true;
+    apiRequest(`/v1/enquiries/${enquiryId}`).then(async ({ enquiry: found }) => {
+      if (!active) return;
+      setEnquiry(found);
+      const next = found.interests.find((entry) => !found.convertedCourses.includes(entry.course.id));
+      if (next) setSelectedCourse(next.course.id);
+      setStay(found.stay ? "yes" : "no");
+      if (found.student) {
+        try { const result = await apiRequest(`/v1/students?q=${encodeURIComponent(found.primaryPhone)}`); if (active) { setStudents(result.items); setStudentMode("existing"); } } catch { /* manual selection */ }
+      } else setStudentMode("new");
+      setDialogOpen(true);
+    }).catch((failure) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [enquiryId]);
+
+  useEffect(() => {
+    if (!studentId) return;
+    let active = true;
+    apiRequest(`/v1/students/${studentId}`).then(({ student }) => { if (!active || !student) return; setStudents((current) => (current.some((entry) => entry.id === student.id) ? current : [student, ...current])); setPrefillStudent(student.id); setStudentMode("existing"); setDialogOpen(true); }).catch((failure) => { if (active) setError(failure.message); });
+    return () => { active = false; };
+  }, [studentId]);
+
   async function refresh() { const data = await apiRequest("/v1/admissions"); setItems(data.items); }
-  useEffect(() => { let active = true; Promise.all([apiRequest("/v1/admissions"), apiRequest("/v1/courses?status=active"), apiRequest("/v1/batches"), apiRequest("/v1/students")]).then(([admissions, courseData, batchData, studentData]) => { if (!active) return; setItems(admissions.items); setCourses(courseData.items); setBatches(batchData.items); setStudents(studentData.items); }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; }; }, []);
-  async function findStudent(event) { event.preventDefault(); setError(""); try { const data = await apiRequest(`/v1/students?q=${encodeURIComponent(studentQuery)}`); setStudents(data.items); } catch (failure) { setError(failure.message); } }
-  async function submit(event) { event.preventDefault(); setBusy(true); setError(""); setNotice(""); const form = event.currentTarget; const values = new FormData(form); try { const feeBeforeDiscountPaise = toPaise(values.get("fee")); const approvedDiscountPaise = toPaise(values.get("discount")); const payload = { courseId: values.get("course"), batchId: values.get("batch"), admissionDate: new Date(`${values.get("admissionDate")}T12:00:00+05:30`).toISOString(), feeBeforeDiscountPaise, approvedDiscountPaise, notes: values.get("notes"), idempotencyKey: requestKey }; if (studentMode === "existing") payload.existingStudentId = values.get("studentId"); else payload.student = { fullName: values.get("fullName"), primaryPhone: values.get("primaryPhone"), alternativePhone: values.get("alternativePhone") || undefined, email: values.get("email") || "" }; const data = await apiRequest("/v1/admissions", { method: "POST", body: JSON.stringify(payload) }); await refresh(); setFormOpen(false); setRequestKey(crypto.randomUUID()); setNotice(data.repeated ? "This admission was already saved." : `Admission ${data.admission.enrollmentId} created.`); } catch (failure) { setError(failure.message); } finally { setBusy(false); } }
-  async function cancel(item) { if (!window.confirm(`Cancel admission ${item.enrollmentId}? This keeps the historical record.`)) return; setBusy(true); setError(""); try { await apiRequest(`/v1/admissions/${item.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }); await refresh(); setNotice("Admission cancelled."); } catch (failure) { setError(failure.message); } finally { setBusy(false); } }
-  return <div className="space-y-6"><div className="flex items-center justify-between"><p className="text-sm text-stone-500">{items.length} recent admissions</p>{canManage && <button type="button" className={primary} onClick={() => setFormOpen(true)}>+ New admission</button>}</div>{error && <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-800">{error}</p>}{notice && <p role="status" className="rounded-lg bg-primary-soft p-4 text-sm text-primary">{notice}</p>}
-  {formOpen && canManage && <section className="rounded-2xl border border-stone-200 bg-white p-6 shadow-sm"><div className="mb-6 flex justify-between gap-4"><div><h2 className="font-sans text-2xl text-foreground">New admission</h2><p className="mt-1 text-xs text-stone-500">Search first to avoid creating a duplicate student profile.</p></div><button type="button" className={secondary} onClick={() => setFormOpen(false)}>Close</button></div><div className="mb-6 flex gap-4 border-b border-stone-100 pb-4 text-sm"><label><input type="radio" checked={studentMode === "existing"} onChange={() => setStudentMode("existing")} className="mr-2 accent-primary" />Existing student</label><label><input type="radio" checked={studentMode === "new"} onChange={() => setStudentMode("new")} className="mr-2 accent-primary" />New student</label></div>{studentMode === "existing" && <form onSubmit={findStudent} className="mb-4 flex gap-2"><input value={studentQuery} onChange={(event) => setStudentQuery(event.target.value)} className={field} placeholder="Search by name, phone, or student ID" /><button className={secondary}>Find</button></form>}<form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">{studentMode === "existing" ? <label className="text-xs font-semibold text-stone-600 sm:col-span-2">Student<select name="studentId" required className={`mt-1 ${field}`}><option value="">Select student</option>{students.map((student) => <option key={student.id} value={student.id}>{student.fullName} · {student.primaryPhone} · {student.studentId}</option>)}</select></label> : <><label className="text-xs font-semibold text-stone-600">Full name<input name="fullName" required className={`mt-1 ${field}`} /></label><label className="text-xs font-semibold text-stone-600">Primary phone<input name="primaryPhone" required className={`mt-1 ${field}`} /></label><label className="text-xs font-semibold text-stone-600">Alternative phone<input name="alternativePhone" className={`mt-1 ${field}`} /></label><label className="text-xs font-semibold text-stone-600">Email<input name="email" type="email" className={`mt-1 ${field}`} /></label></>}
-  <label className="text-xs font-semibold text-stone-600">Course<select name="course" required className={`mt-1 ${field}`} value={selectedCourse} onChange={(event) => setSelectedCourse(event.target.value)}><option value="">Select course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</select></label><label className="text-xs font-semibold text-stone-600">Batch<select name="batch" required className={`mt-1 ${field}`}><option value="">Select batch</option>{batches.filter((batch) => batch.course.id === selectedCourse && ["upcoming", "ongoing"].includes(batch.status) && batch.availableCapacity > 0).map((batch) => <option key={batch.id} value={batch.id}>{batch.name} · {batch.availableCapacity} places</option>)}</select></label><label className="text-xs font-semibold text-stone-600">Admission date<input type="date" name="admissionDate" required defaultValue={todayLocal()} className={`mt-1 ${field}`} /></label><label className="text-xs font-semibold text-stone-600">Agreed fee before discount (₹)<input type="number" min="0" step="0.01" name="fee" required className={`mt-1 ${field}`} /></label><label className="text-xs font-semibold text-stone-600">Approved discount (₹)<input type="number" min="0" step="0.01" name="discount" required defaultValue="0" className={`mt-1 ${field}`} /></label><label className="text-xs font-semibold text-stone-600 sm:col-span-2">Notes<textarea name="notes" rows={2} className={`mt-1 ${field}`} /></label><div className="sm:col-span-2"><button className={primary} disabled={busy}>{busy ? "Saving…" : "Create admission"}</button></div></form><p className="mt-4 text-xs text-stone-500">Payment entries and balance tracking are added in the finance phase.</p></section>}
-  <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm"><div className="border-b border-stone-100 px-6 py-5"><h2 className="font-sans text-2xl text-foreground">Admission records</h2></div>{loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading admissions…</p> : items.length ? <div className="overflow-x-auto"><table className="w-full min-w-[740px] text-left text-sm"><thead className="bg-[#faf9f7] text-xs text-stone-500"><tr>{["Student", "Course / batch", "Date", "Fee", "Status", ""].map((heading, index) => <th key={index} className="px-6 py-3">{heading}</th>)}</tr></thead><tbody className="divide-y divide-stone-100">{items.map((item) => <tr key={item.id}><td className="px-6 py-4"><strong className="text-foreground">{item.student.fullName}</strong><p className="text-xs text-stone-500">{item.enrollmentId}</p></td><td className="px-6 py-4"><p>{item.course.name}</p><p className="text-xs text-stone-500">{item.batch.name}</p></td><td className="px-6 py-4">{formatDate(item.admissionDate)}</td><td className="px-6 py-4">{rupees(item.finalFeePaise)}</td><td className="px-6 py-4 capitalize">{item.status}</td><td className="px-6 py-4">{canManage && item.status !== "cancelled" && <button type="button" disabled={busy} className={secondary} onClick={() => cancel(item)}>Cancel</button>}</td></tr>)}</tbody></table></div> : <p className="px-6 py-12 text-center text-sm text-stone-500">No admissions yet.</p>}</section></div>;
+  useEffect(() => {
+    let active = true;
+    Promise.all([apiRequest("/v1/admissions"), apiRequest("/v1/courses?status=active"), apiRequest("/v1/batches"), apiRequest("/v1/students")])
+      .then(([admissions, courseData, batchData, studentData]) => { if (!active) return; setItems(admissions.items); setCourses(courseData.items); setBatches(batchData.items); setStudents(studentData.items); })
+      .catch((failure) => { if (active) setError(failure.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return items.filter((item) => passesFilters(filters, { courseIds: item.course.id, date: item.admissionDate }) && (!statusFilter || item.status === statusFilter) && (!needle || [item.student.fullName, item.student.studentId, item.student.primaryPhone, item.enrollmentId, item.course.name, item.batch.name].some((value) => String(value || "").toLowerCase().includes(needle))));
+  }, [items, search, statusFilter, filters]);
+  const { rows, controls } = usePaged(filtered, 15, `${search}|${statusFilter}|${filters.key}`);
+
+  async function findStudent(event) {
+    event.preventDefault(); setError("");
+    try { const data = await apiRequest(`/v1/students?q=${encodeURIComponent(studentQuery)}`); setStudents(data.items); } catch (failure) { setError(failure.message); }
+  }
+
+  async function submit(event) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    const values = new FormData(event.currentTarget);
+    try {
+      const payload = {
+        courseId: values.get("course"), batchId: values.get("batch"),
+        admissionDate: new Date(`${values.get("admissionDate")}T12:00:00+05:30`).toISOString(),
+        feeBeforeDiscountPaise: toPaise(feeValue), approvedDiscountPaise: toPaise(values.get("discount")),
+        accommodation: stay === "yes", notes: values.get("notes"), idempotencyKey: requestKey,
+      };
+      if (studentMode === "existing") payload.existingStudentId = values.get("studentId");
+      else payload.student = { fullName: values.get("fullName"), primaryPhone: values.get("primaryPhone"), alternativePhone: values.get("alternativePhone") || undefined, email: values.get("email") || "", ...(values.get("place") ? { address: String(values.get("place")) } : {}) };
+      const data = await apiRequest("/v1/admissions", { method: "POST", body: JSON.stringify(payload) });
+      await refresh(); setDialogOpen(false); setRequestKey(newUuid());
+      setNotice(data.repeated ? "This admission was already saved." : `Admission ${data.admission.enrollmentId} created.`);
+      if (enquiry) {
+        try {
+          await apiRequest(`/v1/enquiries/${enquiry.id}/convert`, { method: "POST", body: JSON.stringify({ studentId: data.admission.student.id, enrollmentId: data.admission.id }) });
+          setEnquiry((await apiRequest(`/v1/enquiries/${enquiry.id}`)).enquiry);
+        } catch (failure) { setError(`Admission saved, but the enquiry was not updated: ${failure.message}`); }
+      }
+    } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
+
+  async function printAgreement(item) {
+    const win = openAgreementWindow();
+    if (!win) { setError("Allow pop-ups for this site to print the agreement."); return; }
+    win.document.write("<p style=\"font-family:sans-serif;padding:24px\">Preparing agreement…</p>");
+    try {
+      const [extra, ledger, studentList, registration] = await Promise.all([
+        apiRequest(`/v1/enquiries/agreement/${item.id}`).catch(() => ({})),
+        apiRequest(`/v1/payments/ledger/${item.id}`).catch(() => null),
+        apiRequest(`/v1/students?q=${encodeURIComponent(item.student.studentId)}`).catch(() => ({ items: [] })),
+        apiRequest(`/v1/registration-links/${item.id}/response`).catch(() => null),
+      ]);
+      const student = studentList.items.find((entry) => entry.id === item.student.id);
+      const course = courses.find((entry) => entry.id === item.course.id);
+      const batch = batches.find((entry) => entry.id === item.batch.id);
+      const answerFor = (prefix) => { const field = registration?.fields.find((entry) => entry.label.toLowerCase().startsWith(prefix)); const value = field ? registration.answers[field.fieldId] : ""; return typeof value === "string" ? value.trim() : ""; };
+      renderAgreement(win, { academyName: profile?.academyName || ACADEMY_NAME, location: profile?.address || "Manieri, Kerala, India", student: item.student.fullName, idNumber: extra.idNumber || answerFor("id number"), phone: item.student.primaryPhone, place: extra.place || answerFor("city") || student?.district || student?.address || "", email: student?.email || answerFor("email"), courseName: item.course.name, duration: course?.duration || "", dailyTime: batch?.sessionTiming || "", stay: item.accommodation ?? extra.stay ?? null, finalFeePaise: ledger?.finalFeePaise ?? item.finalFeePaise, paidPaise: ledger?.netPaidPaise ?? null, balancePaise: ledger?.outstandingPaise ?? null });
+    } catch (failure) { win.close(); setError(failure.message); }
+  }
+
+  async function complete(item) {
+    if (!(await confirm({ title: "Mark course completed?", message: `${item.student.fullName} finished ${item.course.name}. Feedback links become available for them.`, confirmLabel: "Mark completed" }))) return;
+    setBusy(true); setError("");
+    try { await apiRequest(`/v1/admissions/${item.id}`, { method: "PATCH", body: JSON.stringify({ status: "completed" }) }); await refresh(); setNotice("Admission marked completed."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
+  async function cancel(item) {
+    if (!(await confirm({ title: "Cancel admission?", message: `Cancel admission ${item.enrollmentId}? The record is kept in history.`, confirmLabel: "Cancel admission", danger: true }))) return;
+    setBusy(true); setError("");
+    try { await apiRequest(`/v1/admissions/${item.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }); await refresh(); setNotice("Admission cancelled."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
+
+  const feeFor = (courseId, stayValue) => { const course = courses.find((entry) => entry.id === courseId); if (!course) return ""; const paise = stayValue === "yes" && course.stayFeePaise != null ? course.stayFeePaise : course.standardFeePaise; return (paise / 100).toFixed(2); };
+  const feeValue = feeOverride ?? feeFor(selectedCourse, stay);
+  const chooseCourse = (courseId) => { setSelectedCourse(courseId); setFeeOverride(null); };
+  const chooseStay = (value) => { setStay(value); setFeeOverride(null); };
+  const openNew = () => { setStudentMode("existing"); setPrefillStudent(""); setStay("no"); setFeeOverride(null); setDialogOpen(true); };
+  const addAnother = (item) => { setStudentMode("existing"); setPrefillStudent(item.student.id); setStudents((current) => (current.some((entry) => entry.id === item.student.id) ? current : [{ id: item.student.id, fullName: item.student.fullName, primaryPhone: item.student.primaryPhone, studentId: item.student.studentId }, ...current])); setSelectedCourse(""); setStay("no"); setFeeOverride(null); setDialogOpen(true); };
+  const openEdit = (item) => { setEditingAdmission(item); setEditStay(item.accommodation ? "yes" : "no"); setEditFee((item.feeBeforeDiscountPaise / 100).toFixed(2)); setEditDiscount((item.approvedDiscountPaise / 100).toFixed(2)); };
+  const currentCourseFee = (item, stayValue) => { const course = courses.find((entry) => entry.id === item.course.id); if (!course) return null; const paise = stayValue === "yes" && course.stayFeePaise != null ? course.stayFeePaise : course.standardFeePaise; return (paise / 100).toFixed(2); };
+  async function saveEdit(event) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    const values = new FormData(event.currentTarget);
+    try {
+      await apiRequest(`/v1/admissions/${editingAdmission.id}`, { method: "PATCH", body: JSON.stringify({ accommodation: editStay === "yes", feeBeforeDiscountPaise: toPaise(editFee), approvedDiscountPaise: toPaise(editDiscount), notes: values.get("notes") }) });
+      await refresh(); setEditingAdmission(null); setNotice("Admission updated.");
+    } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
+  async function remove(item) {
+    if (!(await confirm({ title: "Delete admission?", message: `Delete ${item.enrollmentId} for ${item.student.fullName}? This only works if there are no payments or form answers. Otherwise cancel it instead.`, confirmLabel: "Delete admission", danger: true }))) return;
+    setBusy(true); setError("");
+    try { await apiRequest(`/v1/admissions/${item.id}`, { method: "DELETE" }); await refresh(); setNotice("Admission deleted."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
+  const availableBatches = batches.filter((batch) => batch.course.id === selectedCourse && ["upcoming", "ongoing"].includes(batch.status) && batch.availableCapacity > 0);
+
+  return (
+    <div>
+      <Notify error={error} /><Notify notice={notice} />
+      <PageHeader title={title}>{canManage && <Button type="button" onClick={openNew} className="h-11 gap-2 px-5"><Plus size={16} aria-hidden="true" />New admission</Button>}</PageHeader>
+
+      {enquiry && (
+        <p role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          Admitting from enquiry <b>{enquiry.enquiryId}</b> ({enquiry.fullName}).{nextInterest ? ` Next course: ${nextInterest.course.name}${nextInterest.batch ? ` — ${nextInterest.batch.name}` : ""}.` : " All requested courses are admitted."}
+          {!dialogOpen && nextInterest && canManage && <button type="button" className="ml-3 font-semibold underline" onClick={() => { setSelectedCourse(nextInterest.course.id); setDialogOpen(true); }}>Admit next course</button>}
+        </p>
+      )}
+
+      <section className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+        <div className="flex flex-wrap items-center gap-3 border-b border-stone-100 p-4">
+          <div className="relative w-full max-w-xs"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, phone, ID or course…" aria-label="Search admissions" className="h-10 pl-9" /></div>
+          <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status" className="h-10 w-40"><option value="">All statuses</option><option value="confirmed">Confirmed</option><option value="ongoing">Ongoing</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></Select>
+          <FilterFields filters={filters} courses={courseOptions(items, (item) => item.course)} label="Admitted" onClear={() => { setSearch(""); setStatusFilter(""); }} />
+          <ExportButton filename="admissions" rows={filtered} columns={[["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Batch", (r) => r.batch.name], ["Admitted", (r) => formatDate(r.admissionDate)], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Stay", (r) => (r.accommodation ? "Yes" : "No")], ["Status", (r) => r.status]]} />
+        </div>
+        {loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading admissions…</p> : rows.length ? (
+          <Table className="min-w-[900px]">
+            <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Student</TableHead><TableHead>Phone</TableHead><TableHead>Course / batch</TableHead><TableHead>Admitted Date</TableHead><TableHead>Fee</TableHead><TableHead>Status</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
+            <TableBody>
+              {rows.map((item) => (
+                <TableRow key={item.id}>
+                  <TableCell className="pl-5"><p className="font-semibold text-stone-900">{item.student.fullName}</p><p className="text-xs text-stone-500">{item.enrollmentId}</p></TableCell><TableCell className="whitespace-nowrap">{item.student.primaryPhone ? (item.student.primaryPhone.length > 10 ? `+${item.student.primaryPhone}` : item.student.primaryPhone) : "—"}</TableCell>
+                  <TableCell><p className="text-stone-800">{titleCase(item.course.name)}</p>{batchTitle(item.batch.name) !== item.course.name && <p className="text-xs text-stone-500">{titleCase(batchTitle(item.batch.name))}</p>}</TableCell>
+                  <TableCell>{formatDate(item.admissionDate)}</TableCell>
+                  <TableCell>{rupees(item.finalFeePaise)}{item.accommodation && <span className="block text-xs text-stone-500">with stay</span>}</TableCell>
+                  <TableCell><Badge variant={statusVariant[item.status]}>{item.status}</Badge></TableCell>
+                  <TableCell className="pr-5"><div className="flex justify-end gap-2"><IconButton kind="view" onClick={() => setViewing(item)} />{canManage && item.status !== "cancelled" && <IconButton kind="edit" onClick={() => openEdit(item)} />}<RowMenu items={[
+                    { label: "Agreement", onClick: () => printAgreement(item) },
+                    { label: "Add course", onClick: () => addAnother(item), hidden: !canManage || item.status === "cancelled" },
+                    { label: "Mark completed", onClick: () => complete(item), hidden: !canManage || !["confirmed", "ongoing"].includes(item.status), disabled: busy },
+                    { label: "Cancel admission", onClick: () => cancel(item), hidden: !canManage || item.status === "cancelled", disabled: busy, danger: true },
+                    { label: "Delete", onClick: () => remove(item), hidden: !canManage, disabled: busy, danger: true },
+                  ]} /></div></TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        ) : <p className="px-6 py-14 text-center text-sm text-stone-500">{items.length ? "No admissions match your search." : "No admissions yet."}</p>}
+        {controls}
+      </section>
+
+      <FormDialog open={!!editingAdmission && canManage} onOpenChange={(open) => { if (!open) setEditingAdmission(null); }} title="Edit admission" description={editingAdmission ? `${editingAdmission.student.fullName} · ${editingAdmission.course.name} · ${editingAdmission.enrollmentId}` : ""} onSubmit={saveEdit} busy={busy} submitLabel="Save changes" formKey={editingAdmission?.id || "edit"}>
+        <Field label="Accommodation (stay)"><Select value={editStay} onChange={(event) => { setEditStay(event.target.value); const fee = editingAdmission ? currentCourseFee(editingAdmission, event.target.value) : null; if (fee) setEditFee(fee); }}><option value="no">Not needed</option><option value="yes">Needs stay</option></Select></Field>
+        <Field label="Fee before discount (₹)" hint={editingAdmission && currentCourseFee(editingAdmission, editStay) ? `Current course fee: ₹${currentCourseFee(editingAdmission, editStay)}` : ""}><div className="flex gap-2"><Input type="number" min="0" step="0.01" required value={editFee} onChange={(event) => setEditFee(event.target.value)} />{editingAdmission && currentCourseFee(editingAdmission, editStay) && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={() => setEditFee(currentCourseFee(editingAdmission, editStay))}>Use course fee</Button>}</div></Field>
+        <Field label="Approved discount (₹)"><Input type="number" min="0" step="0.01" required value={editDiscount} onChange={(event) => setEditDiscount(event.target.value)} /></Field>
+        <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={3} defaultValue={editingAdmission?.notes || ""} /></Field>
+      </FormDialog>
+
+      <Dialog open={dialogOpen && canManage} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader><DialogTitle>New admission</DialogTitle><DialogDescription>Search first to avoid creating a duplicate student profile.</DialogDescription></DialogHeader>
+          <form key={`${enquiry?.id || "manual"}-${prefillStudent}-${studentMode}-${students.length}`} onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+            <DialogBody className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
+              <div className="flex gap-6 text-sm sm:col-span-2">
+                <label className="flex items-center gap-2"><input type="radio" checked={studentMode === "existing"} onChange={() => setStudentMode("existing")} className="accent-primary" />Existing student</label>
+                <label className="flex items-center gap-2"><input type="radio" checked={studentMode === "new"} onChange={() => setStudentMode("new")} className="accent-primary" />New student</label>
+              </div>
+              {studentMode === "existing" ? (
+                <>
+                  <Field label="Find student" className="sm:col-span-2"><div className="flex gap-2"><Input value={studentQuery} onChange={(event) => setStudentQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") findStudent(event); }} placeholder="Name, phone or student ID" /><Button type="button" variant="outline" className="h-11 px-5" onClick={findStudent}>Find</Button></div></Field>
+                  <Field label="Student" className="sm:col-span-2"><Select name="studentId" required defaultValue={enquiry?.student || prefillStudent}><option value="">Select student</option>{students.map((student) => <option key={student.id} value={student.id}>{student.fullName} · {student.primaryPhone} · {student.studentId}</option>)}</Select></Field>
+                </>
+              ) : (
+                <>
+                  <Field label="Full name"><Input name="fullName" required defaultValue={enquiry?.fullName || ""} /></Field>
+                  <Field label="Primary phone"><PhoneInput name="primaryPhone" required defaultValue={enquiry?.primaryPhone || ""} /></Field>
+                  <Field label="Alternative phone"><PhoneInput name="alternativePhone" /></Field>
+                  <Field label="Email"><Input name="email" type="email" /></Field>
+                  <Field label="Place (city / town)"><Input name="place" defaultValue={enquiry?.place || ""} /></Field>
+                </>
+              )}
+              <Field label="Course"><Select name="course" required value={selectedCourse} onChange={(event) => chooseCourse(event.target.value)}><option value="">Select course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</Select></Field>
+              <Field label="Batch"><Select name="batch" key={selectedCourse} required defaultValue={nextInterest?.batch?.id || ""}><option value="">Select batch</option>{availableBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</Select></Field>
+              <Field label="Admission date"><Input type="date" name="admissionDate" required defaultValue={todayLocal()} /></Field>
+              <Field label="Accommodation (stay)"><Select value={stay} onChange={(event) => chooseStay(event.target.value)}><option value="no">Not needed</option><option value="yes">Needs stay</option></Select></Field>
+              <Field label="Agreed fee before discount (₹)" hint={selectedCourse ? "Filled from the course fee. You can change it." : ""}><Input type="number" min="0" step="0.01" name="fee" required value={feeValue} onChange={(event) => setFeeOverride(event.target.value)} /></Field>
+              <Field label="Approved discount (₹)"><Input type="number" min="0" step="0.01" name="discount" required defaultValue="0" /></Field>
+              <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={3} /></Field>
+            </DialogBody>
+            <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" onClick={() => setDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={busy} className="h-11 px-6">{busy ? "Saving…" : "Create admission"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!viewing} onOpenChange={(open) => { if (!open) setViewing(null); }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader><DialogTitle>{viewing?.student.fullName}</DialogTitle><DialogDescription>{viewing?.enrollmentId}</DialogDescription></DialogHeader>
+          <DialogBody>{viewing && <dl className="divide-y divide-stone-100 text-sm">{[["Phone", viewing.student.primaryPhone], ["Course", titleCase(viewing.course.name)], ["Batch", titleCase(batchTitle(viewing.batch.name))], ["Admitted", formatDate(viewing.admissionDate)], ["Accommodation", viewing.accommodation ? "Included (with stay)" : "Not included"], ["Course fee", rupees(viewing.finalFeePaise)], ["Registration", String(viewing.registrationStatus || "").replaceAll("_", " ")], ["Status", viewing.status]].map(([label, value]) => <div key={label} className="grid grid-cols-2 gap-3 py-2.5"><dt className="text-stone-500">{label}</dt><dd className="font-medium capitalize text-stone-900">{value}</dd></div>)}</dl>}</DialogBody>
+          <DialogFooter><Button type="button" className="h-11 px-6" onClick={() => setViewing(null)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
 }

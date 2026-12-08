@@ -2,7 +2,7 @@ import { z } from "zod";
 import { PERMISSIONS } from "../constants/permissions.js";
 
 const objectId = z.string().regex(/^[a-fA-F0-9]{24}$/);
-const password = z.string().min(12).max(128).regex(/[A-Za-z]/).regex(/[0-9]/);
+const password = z.string().min(1).max(128);
 
 export const createUserSchema = z.strictObject({
   fullName: z.string().trim().min(2).max(120),

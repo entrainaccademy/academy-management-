@@ -32,6 +32,15 @@ export function configureRegistrationSockets(io) {
         acknowledge?.({ ok: true, revision: latest?.revision || 0, answers: latest?.answers instanceof Map ? Object.fromEntries(latest.answers) : latest?.answers || {} });
       } catch { acknowledge?.({ error: "Session unavailable" }); }
     });
+    socket.on("registration:watch", async (enrollmentId, acknowledge) => {
+      try {
+        if (!socket.data.staff || typeof enrollmentId !== "string" || !/^[a-f\d]{24}$/i.test(enrollmentId)) return acknowledge?.({ error: "Forbidden" });
+        socket.join(`enrollment:${enrollmentId}:staff`);
+        const latest = await FormResponse.findOne({ enrollment: enrollmentId, kind: "registration" }).sort({ revision: -1 }).lean();
+        acknowledge?.({ ok: true, revision: latest?.revision || 0 });
+      } catch { acknowledge?.({ error: "Registration unavailable" }); }
+    });
+    socket.on("registration:unwatch", (enrollmentId) => { if (socket.data.staff && typeof enrollmentId === "string" && /^[a-f\d]{24}$/i.test(enrollmentId)) socket.leave(`enrollment:${enrollmentId}:staff`); });
     socket.on("session:leave", (sessionId) => { if (socket.data.staff && typeof sessionId === "string" && /^[a-f\d]{24}$/i.test(sessionId)) socket.leave(`session:${sessionId}:staff`); });
   });
 }

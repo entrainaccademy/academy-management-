@@ -36,3 +36,20 @@ body {
 }
 
 button, input, select { font: inherit; }
+
+@media print {
+  body * { visibility: hidden; }
+  #print-area, #print-area * { visibility: visible; }
+  #print-area { position: absolute; left: 0; top: 0; width: 100%; border: 0; box-shadow: none; }
+}
+
+.terms h2 { margin: 1.25rem 0 0.4rem; padding-top: 0.9rem; border-top: 1px solid #d6d3d1; font-size: 0.8rem; font-weight: 700; letter-spacing: 0.02em; text-transform: uppercase; }
+.terms h2:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.terms p { margin: 0.4rem 0; }
+.terms ul { margin: 0.4rem 0 0.4rem 1.25rem; list-style: disc; }
+.terms table { width: 100%; }
+.terms td { padding: 0.2rem 0; vertical-align: top; }
+.terms td:first-child { width: 45%; font-weight: 600; }
+
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

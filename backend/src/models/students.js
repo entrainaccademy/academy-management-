@@ -24,6 +24,7 @@ const enrollmentSchema = new mongoose.Schema({
   course: { type: objectId, ref: "Course", required: true },
   batch: { type: objectId, ref: "Batch", required: true },
   admissionDate: { type: Date, required: true },
+  accommodation: { type: Boolean, default: false },
   feeBeforeDiscountPaise: nonnegativePaise(),
   approvedDiscountPaise: { ...nonnegativePaise(), default: 0 },
   status: { type: String, enum: ["confirmed", "ongoing", "completed", "cancelled"], default: "confirmed" },
