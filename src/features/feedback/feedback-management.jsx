@@ -1,5 +1,6 @@
 "use client";
 
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
@@ -22,6 +23,7 @@ const statusVariant = { confirmed: "info", ongoing: "progress", completed: "succ
 export function FeedbackManagement({ title = "Feedback", canManage, canComplete }) {
   const { confirm } = useToast();
   const [items, setItems] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [batchFilter, setBatchFilter] = useState("");
   const filters = useListFilters();
   const [link, setLink] = useState("");
@@ -34,7 +36,7 @@ export function FeedbackManagement({ title = "Feedback", canManage, canComplete 
   async function refresh() { setItems((await apiRequest("/v1/admissions")).items); }
   useEffect(() => {
     let active = true;
-    apiRequest("/v1/admissions").then((data) => { if (active) setItems(data.items); }).catch((failure) => { if (active) setError(failure.message); });
+    apiRequest("/v1/admissions").then((data) => { if (active) setItems(data.items); }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoaded(true); });
     return () => { active = false; };
   }, []);
 
@@ -99,7 +101,7 @@ export function FeedbackManagement({ title = "Feedback", canManage, canComplete 
             </div>
           )}
         </div>
-        {rows.length ? (
+        {!loaded ? <TableSkeleton columns={5} /> : rows.length ? (
           <Table className="min-w-[820px]">
             <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Student</TableHead><TableHead>Course</TableHead><TableHead>Course status</TableHead><TableHead>Feedback</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>

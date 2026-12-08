@@ -1,5 +1,6 @@
 "use client";
 
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -86,7 +87,7 @@ export function StudentManagement({ title = "Students", canManage, canAdmit }) {
           <FilterFields filters={filters} label="Added" onClear={() => { setQuery(""); load("").catch(() => {}); }} />
           <ExportButton filename="students" rows={visible} columns={[["Student ID", (r) => r.studentId], ["Name", (r) => r.fullName], ["Phone", (r) => r.primaryPhone], ["Email", (r) => r.email], ["City / address", (r) => r.address], ["District", (r) => r.district], ["State", (r) => r.state]]} />
         </form>
-        {loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading students…</p> : rows.length ? (
+        {loading ? <TableSkeleton columns={4} /> : rows.length ? (
           <Table className="min-w-[620px]">
             <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Student</TableHead><TableHead>Phone</TableHead><TableHead>Email</TableHead><TableHead className="pr-5 text-right">Action</TableHead></TableRow></TableHeader>
             <TableBody>{rows.map((item) => (

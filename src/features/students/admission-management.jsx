@@ -1,5 +1,6 @@
 "use client";
 
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { useEffect, useMemo, useState } from "react";
@@ -200,7 +201,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
           <FilterFields filters={filters} courses={courseOptions(items, (item) => item.course)} label="Admitted" onClear={() => { setSearch(""); setStatusFilter(""); }} />
           <ExportButton filename="admissions" rows={filtered} columns={[["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Batch", (r) => r.batch.name], ["Admitted", (r) => formatDate(r.admissionDate)], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Stay", (r) => (r.accommodation ? "Yes" : "No")], ["Status", (r) => r.status]]} />
         </div>
-        {loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading admissions…</p> : rows.length ? (
+        {loading ? <TableSkeleton columns={7} /> : rows.length ? (
           <Table className="min-w-[900px]">
             <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Student</TableHead><TableHead>Phone</TableHead><TableHead>Course / batch</TableHead><TableHead>Admitted Date</TableHead><TableHead>Fee</TableHead><TableHead>Status</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>

@@ -7,7 +7,7 @@ import "./models/index.js";
 import { configureRegistrationSockets } from "./sockets/registration.js";
 
 const httpServer = createServer(app);
-const io = new Server(httpServer, { cors: { origin: env.allowedOrigins, credentials: true }, allowRequest: (request, callback) => callback(null, env.allowedOrigins.includes(request.headers.origin)) });
+const io = new Server(httpServer, { cors: { origin: env.allowedOrigins, credentials: true }, allowRequest: (request, callback) => { const origin = request.headers.origin; callback(null, !origin || env.allowedOrigins.includes(origin)); } });
 app.set("io", io);
 configureRegistrationSockets(io);
 await connectDatabase();

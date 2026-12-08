@@ -1,4 +1,5 @@
 "use client";
+import { CardsSkeleton, TableSkeleton } from "@/components/ui/skeleton";
 import { useEffect, useMemo, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 import { formatDate } from "@/utils/format";
@@ -130,7 +131,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
               <FilterFields filters={filters} courses={courseOptions(live, (item) => item.course)} label="Admitted" onClear={() => { setSearch(""); setStatusFilter(""); }} />
               <ExportButton filename="payments" rows={filtered} columns={[["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Paid (INR)", (r) => (r.paidPaise / 100).toFixed(2)], ["Balance (INR)", (r) => (r.balancePaise / 100).toFixed(2)], ["Payment status", (r) => statusLabel[r.paymentStatus]]]} />
             </div>
-            {loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading payments…</p> : listPaged.rows.length ? (
+            {loading ? <TableSkeleton columns={7} /> : listPaged.rows.length ? (
               <Table className="min-w-[900px]">
                 <TableHeader><TableRow className="hover:bg-stone-100"><TableHead className="pl-5">Student</TableHead><TableHead>Course</TableHead><TableHead>Fee</TableHead><TableHead>Paid</TableHead><TableHead>Balance</TableHead><TableHead>Payment status</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
                 <TableBody>
@@ -162,7 +163,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
         <>
           <PageHeader title={current ? current.student.fullName : title}>{canManage && ledger && <Button type="button" onClick={() => openRecord(selected)} className="h-11 gap-2 px-5"><Plus size={16} aria-hidden="true" />Record transaction</Button>}</PageHeader>
           <button type="button" onClick={back} className="-mt-3 mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#c2410c] hover:underline"><ArrowLeft size={15} aria-hidden="true" />All payments{current ? <span className="font-normal text-stone-500"> · {current.enrollmentId} · {titleCase(current.course.name)}</span> : null}</button>
-          {!ledger ? <p role="status" className="text-sm text-stone-500">Loading ledger…</p> : (
+          {!ledger ? <CardsSkeleton count={4} /> : (
             <div className="space-y-6">
               <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 {[["Final fee", ledger.finalFeePaise], ["Net paid", ledger.netPaidPaise], ["Outstanding", ledger.outstandingPaise]].map(([label, value]) => <div key={label} className="rounded-2xl border border-stone-200 bg-white p-5"><p className="text-xs text-stone-500">{label}</p><p className="mt-2 text-2xl font-semibold text-primary">{money(value)}</p></div>)}

@@ -1,5 +1,6 @@
 "use client";
 
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -93,7 +94,7 @@ export function EnquiryManagement({ title = "Enquiries", canManage, canViewId, c
           <ExportButton filename="enquiries" rows={visible} columns={[["Enquiry ID", (r) => r.enquiryId], ["Name", (r) => r.fullName], ["Phone", (r) => r.primaryPhone], ["Place", (r) => r.place], ["Courses", (r) => r.interests.map((entry) => entry.course.name).join("; ")], ["Stay", (r) => (r.stay ? "Yes" : "No")], ["Status", (r) => r.status], ["Created", (r) => formatDate(r.createdAt)]]} />
           <Button type="submit" variant="outline" className="h-10">Apply</Button>
         </form>
-        {loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading enquiries…</p> : pageRows.length ? (
+        {loading ? <TableSkeleton columns={5} /> : pageRows.length ? (
           <Table className="min-w-[860px]">
             <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Student</TableHead><TableHead>Courses / batches</TableHead><TableHead>Aadhaar</TableHead><TableHead>Stay</TableHead><TableHead>Status</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>

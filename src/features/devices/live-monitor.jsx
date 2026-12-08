@@ -34,7 +34,9 @@ export function LiveMonitor({ title = "Live sessions" }) {
   useEffect(() => {
     if (!selected) return;
     let active = true;
-    const socket = io(API_ORIGIN, { withCredentials: true, transports: ["websocket", "polling"] });
+    // Behind the Vercel proxy (same origin) only long-polling works; locally the API is on another port and WebSocket is fine.
+    const proxied = API_ORIGIN === window.location.origin;
+    const socket = io(API_ORIGIN, { withCredentials: true, transports: proxied ? ["polling"] : ["websocket", "polling"] });
     async function load() {
       try { const result = await apiRequest(`/v1/registration-links/${selected.enrollmentId}/response`); if (active) { setResponse(result); setRevision(result.revision); } } catch { if (active) setResponse(null); }
     }

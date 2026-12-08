@@ -1,5 +1,6 @@
 "use client";
 
+import { PageSkeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -138,7 +139,7 @@ export function UserManagement({ title = "Users & roles" }) {
     finally { setBusy(false); }
   }
 
-  if (loading) return <p role="status" className="text-sm text-stone-600">Loading staff accounts…</p>;
+  if (loading) return <PageSkeleton rows={6} toolbar={false} />;
   const assignable = roles.filter((role) => role.key !== "super_admin");
   const isProtected = (user) => user.roles.some((role) => role.key === "super_admin");
   const close = (open) => { if (!open) setDialog(null); };

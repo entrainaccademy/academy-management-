@@ -1,5 +1,6 @@
 "use client";
 
+import { CardsSkeleton, Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -25,7 +26,7 @@ export function ReportsView() {
   }
 
   if (error) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</p>;
-  if (!data) return <p role="status" className="text-sm text-stone-500">Loading reports…</p>;
+  if (!data) return <div className="space-y-5"><CardsSkeleton /><Skeleton className="h-64 w-full rounded-2xl" /></div>;
   const { totals } = data;
   const maxMonth = Math.max(1, ...data.monthlyAdmissions.map((m) => m.admissions));
 

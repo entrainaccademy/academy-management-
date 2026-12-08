@@ -1,5 +1,6 @@
 "use client";
 
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
@@ -97,7 +98,7 @@ export function AcademicManagement({ title, kind, canManage }) {
         <div className="flex flex-wrap items-center gap-3 border-b border-stone-100 p-4">
           <Select value={filter} onChange={(event) => setFilter(event.target.value)} aria-label="Filter by status" className="h-10 w-44"><option value="all">All statuses</option>{(isCourse ? ["active", "inactive"] : batchStatuses).map((status) => <option key={status} value={status}>{cap(status)}</option>)}</Select>
         </div>
-        {loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading {kind}…</p> : rows.length ? (
+        {loading ? <TableSkeleton columns={5} /> : rows.length ? (
           <Table className="min-w-[680px]">
             <TableHeader><TableRow className="hover:bg-stone-50">{(isCourse ? ["Course", "Category", "Fee", "Status"] : ["Batch", "Course", "Dates", "Capacity", "Status"]).map((heading, index) => <TableHead key={heading} className={index === 0 ? "pl-5" : ""}>{heading}</TableHead>)}<TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>

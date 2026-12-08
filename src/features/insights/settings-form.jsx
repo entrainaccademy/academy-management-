@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 import { Notify } from "@/components/ui/toast";
@@ -22,7 +23,7 @@ export function SettingsForm() {
     try { const data = await apiRequest("/v1/settings/academy", { method: "PUT", body: JSON.stringify(payload) }); setProfile(data.profile); setNotice("Settings saved."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
 
-  if (!profile) return error ? <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-800">{error}</p> : <p role="status" className="text-sm text-stone-500">Loading settings…</p>;
+  if (!profile) return error ? <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-800">{error}</p> : <div role="status" aria-label="Loading" className="max-w-2xl space-y-5">{Array.from({ length: 5 }, (_, index) => <div key={index} className="space-y-2"><Skeleton className="h-4 w-28" /><Skeleton className="h-11 w-full rounded-lg" /></div>)}</div>;
   return <form onSubmit={save} className="max-w-2xl space-y-5 rounded-2xl border border-stone-200 bg-white p-6 shadow-sm">
     <div><h2 className="text-lg font-semibold text-stone-900">Academy profile</h2><p className="mt-1 text-sm text-stone-500">Shown on printed receipts.</p></div>
     <Notify error={error} /><Notify notice={notice} />

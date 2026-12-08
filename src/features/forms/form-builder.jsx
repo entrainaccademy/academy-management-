@@ -1,4 +1,5 @@
 "use client";
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 import { FormPreview } from "@/features/forms/form-preview";
@@ -26,7 +27,8 @@ export function FormBuilder({ title: pageTitle = "Form builder", canManage }) {
   const [allCourses, setAllCourses] = useState(true); const { confirm } = useToast();
   const [items, setItems] = useState([]); const [courses, setCourses] = useState([]); const [batches, setBatches] = useState([]); const [editing, setEditing] = useState(null); const [title, setTitle] = useState(""); const [type, setType] = useState("registration"); const [fields, setFields] = useState([]); const [courseIds, setCourseIds] = useState([]); const [batchIds, setBatchIds] = useState([]); const [busy, setBusy] = useState(false); const [error, setError] = useState(""); const [notice, setNotice] = useState("");
   async function refresh() { const data = await apiRequest("/v1/forms"); setItems(data.items); }
-  useEffect(() => { let active = true; Promise.all([apiRequest("/v1/forms"), apiRequest("/v1/courses"), apiRequest("/v1/batches")]).then(([formData, courseData, batchData]) => { if (!active) return; setItems(formData.items); setCourses(courseData.items); setBatches(batchData.items); }).catch((failure) => { if (active) setError(failure.message); }); return () => { active = false; }; }, []);
+  const [loadedForms, setLoadedForms] = useState(false);
+  useEffect(() => { let active = true; Promise.all([apiRequest("/v1/forms"), apiRequest("/v1/courses"), apiRequest("/v1/batches")]).then(([formData, courseData, batchData]) => { if (!active) return; setItems(formData.items); setCourses(courseData.items); setBatches(batchData.items); }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoadedForms(true); }); return () => { active = false; }; }, []);
   function open(form) { setEditing(form || { id: null }); setTitle(form?.title || ""); setType(form?.type || "registration"); setFields(form ? (form.draftFields || []).map((item) => ({ ...item, options: item.options || [] })) : templateFor("registration")); setAllCourses(form ? !!form.allCourses : true); setCourseIds(form?.courses || []); setBatchIds(form?.batches || []); setError(""); }
   function changePurpose(next) { setType(next); if (!editing?.id) setFields(templateFor(next)); }
   function changeField(index, patch) { setFields((current) => current.map((item, position) => position === index ? { ...item, ...patch } : item)); }
@@ -43,7 +45,7 @@ export function FormBuilder({ title: pageTitle = "Form builder", canManage }) {
       <PageHeader title={pageTitle}>{canManage && <Button type="button" onClick={() => open(null)} className="h-11 gap-2 px-5"><Plus size={16} aria-hidden="true" />New form</Button>}</PageHeader>
 
       <section className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-        {rows.length ? (
+        {!loadedForms ? <TableSkeleton columns={5} /> : rows.length ? (
           <Table className="min-w-[680px]">
             <TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Form</TableHead><TableHead>Purpose</TableHead><TableHead>Status</TableHead><TableHead>Fields</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
             <TableBody>

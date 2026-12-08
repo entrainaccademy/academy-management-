@@ -1,5 +1,6 @@
 "use client";
 
+import { TableSkeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 import { Notify } from "@/components/ui/toast";
@@ -39,7 +40,7 @@ export function AuditLogTable() {
     </div>
     <Notify error={error} />
     <section className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-      {loading ? <p role="status" className="p-6 text-sm text-stone-500">Loading activity…</p> : data?.items.length ? <Table className="min-w-[720px]"><TableHeader><TableRow className="hover:bg-stone-100"><TableHead className="pl-6">When</TableHead><TableHead>Who</TableHead><TableHead>Action</TableHead><TableHead className="pr-6">Record</TableHead></TableRow></TableHeader><TableBody>{data.items.map((entry) => <TableRow key={entry.id}><TableCell className="whitespace-nowrap pl-6 text-stone-600">{when.format(new Date(entry.occurredAt))}</TableCell><TableCell>{entry.actor ? <><span className="font-medium text-stone-900">{entry.actor.name}</span><span className="block text-xs text-stone-500">{entry.actor.email}</span></> : <span className="text-stone-500">System</span>}</TableCell><TableCell className="font-mono text-xs text-stone-800">{entry.action}</TableCell><TableCell className="pr-6 text-stone-600">{entry.entityType}{entry.summary ? <span className="block text-xs text-stone-500">{entry.summary}</span> : null}</TableCell></TableRow>)}</TableBody></Table> : <p className="p-10 text-center text-sm text-stone-500">No activity recorded{applied ? " for this filter" : " yet"}.</p>}
+      {loading ? <TableSkeleton columns={4} /> : data?.items.length ? <Table className="min-w-[720px]"><TableHeader><TableRow className="hover:bg-stone-100"><TableHead className="pl-6">When</TableHead><TableHead>Who</TableHead><TableHead>Action</TableHead><TableHead className="pr-6">Record</TableHead></TableRow></TableHeader><TableBody>{data.items.map((entry) => <TableRow key={entry.id}><TableCell className="whitespace-nowrap pl-6 text-stone-600">{when.format(new Date(entry.occurredAt))}</TableCell><TableCell>{entry.actor ? <><span className="font-medium text-stone-900">{entry.actor.name}</span><span className="block text-xs text-stone-500">{entry.actor.email}</span></> : <span className="text-stone-500">System</span>}</TableCell><TableCell className="font-mono text-xs text-stone-800">{entry.action}</TableCell><TableCell className="pr-6 text-stone-600">{entry.entityType}{entry.summary ? <span className="block text-xs text-stone-500">{entry.summary}</span> : null}</TableCell></TableRow>)}</TableBody></Table> : <p className="p-10 text-center text-sm text-stone-500">No activity recorded{applied ? " for this filter" : " yet"}.</p>}
       {data && <PaginationBar from={from} to={to} total={data.total} page={page} pages={pages} onPage={go} />}
     </section>
   </div>;
