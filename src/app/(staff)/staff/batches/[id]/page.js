@@ -5,7 +5,7 @@ import { getStaffSession } from "@/services/auth";
 import { formatDate } from "@/utils/format";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+import { apiBase } from "@/lib/api-url";
 
 export default async function BatchDetailPage({ params }) {
   const user = await getStaffSession();
@@ -14,7 +14,7 @@ export default async function BatchDetailPage({ params }) {
   if (!user.permissions.includes("*") && !user.permissions.includes("batches.read")) notFound();
   const { id } = await params;
   let response;
-  try { response = await fetch(`${API_URL}/v1/batches/${encodeURIComponent(id)}`, { headers: { Cookie: (await cookies()).toString() }, cache: "no-store" }); }
+  try { response = await fetch(`${apiBase()}/v1/batches/${encodeURIComponent(id)}`, { headers: { Cookie: (await cookies()).toString() }, cache: "no-store" }); }
   catch { return <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Batch details are temporarily unavailable. Please refresh this page.</p>; }
   if (response.status === 404 || response.status === 400) notFound();
   if (!response.ok) return <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">Batch details are temporarily unavailable. Please refresh this page.</p>;
