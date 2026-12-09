@@ -148,6 +148,10 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
     } catch (failure) { win.close(); setError(failure.message); }
   }
 
+  async function resendEmail(item) {
+    setBusy(true); setError(""); setNotice("");
+    try { const data = await apiRequest(`/v1/admissions/${item.id}/resend-email`, { method: "POST" }); setNotice(`Confirmation email sent to ${data.sentTo}.`); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
   async function complete(item) {
     if (!(await confirm({ title: "Mark course completed?", message: `${item.student.fullName} finished ${item.course.name}. Feedback links become available for them.`, confirmLabel: "Mark completed" }))) return;
     setBusy(true); setError("");
@@ -214,6 +218,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
                   <TableCell><Badge variant={statusVariant[item.status]}>{item.status}</Badge></TableCell>
                   <TableCell className="pr-5"><div className="flex justify-end gap-2"><IconButton kind="view" onClick={() => setViewing(item)} />{canManage && item.status !== "cancelled" && <IconButton kind="edit" onClick={() => openEdit(item)} />}<RowMenu items={[
                     { label: "Agreement", onClick: () => printAgreement(item) },
+                    { label: "Resend email", onClick: () => resendEmail(item), hidden: !canManage || item.status === "cancelled", disabled: busy },
                     { label: "Add course", onClick: () => addAnother(item), hidden: !canManage || item.status === "cancelled" },
                     { label: "Mark completed", onClick: () => complete(item), hidden: !canManage || !["confirmed", "ongoing"].includes(item.status), disabled: busy },
                     { label: "Cancel admission", onClick: () => cancel(item), hidden: !canManage || item.status === "cancelled", disabled: busy, danger: true },

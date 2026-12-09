@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { listStudents, getStudent, createStudent, updateStudent, listAdmissions, getAdmission, createAdmission, updateAdmission } from "../controllers/admissions.js";
+import { listStudents, getStudent, createStudent, updateStudent, listAdmissions, getAdmission, createAdmission, updateAdmission, resendAdmissionEmail } from "../controllers/admissions.js";
 import { requireAuth, requirePermission } from "../middleware/auth.js";
 import { deleteStudent, deleteAdmission, mergeStudent } from "../controllers/removals.js";
 import { validateBody } from "../middleware/validate.js";
@@ -18,4 +18,5 @@ admissionsRouter.get("/", requirePermission("admissions.read"), listAdmissions);
 admissionsRouter.get("/:id", requirePermission("admissions.read"), getAdmission);
 admissionsRouter.post("/", requirePermission("admissions.manage"), validateBody(createAdmissionSchema), createAdmission);
 admissionsRouter.patch("/:id", requirePermission("admissions.manage"), validateBody(updateAdmissionSchema), updateAdmission);
+admissionsRouter.post("/:id/resend-email", requirePermission("admissions.manage"), resendAdmissionEmail);
 admissionsRouter.delete("/:id", requirePermission("admissions.manage"), deleteAdmission);

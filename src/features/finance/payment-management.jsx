@@ -112,6 +112,10 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
       setReversing(null); setReason(""); setReverseKey(newUuid());
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
+  async function resendReceipt(item) {
+    setBusy(true); setError(""); setNotice("");
+    try { const data = await apiRequest(`/v1/payments/${item.id}/resend-receipt`, { method: "POST" }); setNotice(`Receipt ${item.paymentId} emailed to ${data.sentTo}.`); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
   function receipt(item) { if (!printReceipt(item, current, ledger, profile)) setError("Allow pop-ups for this site to print receipts."); }
 
   return (
@@ -183,7 +187,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
                           <TableCell className="font-semibold">{(item.type === "refund" || (item.type === "correction" && ledger.payments.find((entry) => entry.id === item.correctsPayment)?.type === "payment")) ? "−" : "+"}{money(item.amountPaise)}</TableCell>
                           <TableCell className="capitalize">{item.method.replaceAll("_", " ")}</TableCell>
                           <TableCell>{item.referenceNumber || "—"}</TableCell>
-                          <TableCell className="pr-5"><div className="flex justify-end gap-2">{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => receipt(item)}>Receipt</Button>}{canReverse(item) && <Button type="button" variant="outline" className="text-red-700" onClick={() => { setReversing(item); setError(""); setNotice(""); }}>Reverse</Button>}</div></TableCell>
+                          <TableCell className="pr-5"><div className="flex justify-end gap-2">{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => receipt(item)}>Receipt</Button>}{canManage && item.type === "payment" && <Button type="button" variant="outline" disabled={busy} onClick={() => resendReceipt(item)}>Email receipt</Button>}{canReverse(item) && <Button type="button" variant="outline" className="text-red-700" onClick={() => { setReversing(item); setError(""); setNotice(""); }}>Reverse</Button>}</div></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
