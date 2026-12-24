@@ -28,6 +28,13 @@ const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN", { minimumF
 const statusVariant = { confirmed: "info", ongoing: "progress", completed: "success", cancelled: "danger" };
 function toPaise(value) { if (!/^\d+(?:\.\d{1,2})?$/.test(String(value))) throw new Error("Enter a valid rupee amount with at most two decimal places."); return Math.round(Number(value) * 100); }
 function todayLocal() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
+/** Converts a discount percentage (of the given fee) into the paise amount the API stores. */
+function discountPaiseFromPercent(feeRupees, percent) {
+  if (!/^\d+(?:\.\d{1,2})?$/.test(String(percent))) throw new Error("Enter a discount percentage with at most two decimal places.");
+  const pct = Number(percent);
+  if (pct > 100) throw new Error("Discount percentage cannot exceed 100.");
+  return Math.round((toPaise(feeRupees) * pct) / 100);
+}
 
 export function AdmissionManagement({ title = "Admissions", canManage, enquiryId = "", studentId = "" }) {
   const { confirm } = useToast();
@@ -49,6 +56,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   const [search, setSearch] = useState("");
   const [stay, setStay] = useState("no");
   const [prefillStudent, setPrefillStudent] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
   const [editingAdmission, setEditingAdmission] = useState(null);
   const [editStay, setEditStay] = useState("no");
   const [editFee, setEditFee] = useState("");
@@ -73,6 +81,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
       if (next) setSelectedCourse(next.course.id);
       setStay(found.stay ? "yes" : "no");
       if (found.student) {
+        setSelectedStudentId(found.student);
         try { const result = await apiRequest(`/v1/students?q=${encodeURIComponent(found.primaryPhone)}`); if (active) { setStudents(result.items); setStudentMode("existing"); } } catch { /* manual selection */ }
       } else setStudentMode("new");
       setDialogOpen(true);
@@ -83,7 +92,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   useEffect(() => {
     if (!studentId) return;
     let active = true;
-    apiRequest(`/v1/students/${studentId}`).then(({ student }) => { if (!active || !student) return; setStudents((current) => (current.some((entry) => entry.id === student.id) ? current : [student, ...current])); setPrefillStudent(student.id); setStudentMode("existing"); setDialogOpen(true); }).catch((failure) => { if (active) setError(failure.message); });
+    apiRequest(`/v1/students/${studentId}`).then(({ student }) => { if (!active || !student) return; setStudents((current) => (current.some((entry) => entry.id === student.id) ? current : [student, ...current])); setPrefillStudent(student.id); setSelectedStudentId(student.id); setStudentMode("existing"); setDialogOpen(true); }).catch((failure) => { if (active) setError(failure.message); });
     return () => { active = false; };
   }, [studentId]);
 
@@ -106,7 +115,14 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
 
   async function findStudent(event) {
     event.preventDefault(); setError("");
-    try { const data = await apiRequest(`/v1/students?q=${encodeURIComponent(studentQuery)}`); setStudents(data.items); } catch (failure) { setError(failure.message); }
+    try {
+      const data = await apiRequest(`/v1/students?q=${encodeURIComponent(studentQuery)}`);
+      setStudents(data.items);
+      setSelectedStudentId((current) => {
+        if (data.items.length === 1) return data.items[0].id;
+        return data.items.some((entry) => entry.id === current) ? current : "";
+      });
+    } catch (failure) { setError(failure.message); }
   }
 
   async function submit(event) {
@@ -116,7 +132,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
       const payload = {
         courseId: values.get("course"), batchId: values.get("batch"),
         admissionDate: new Date(`${values.get("admissionDate")}T12:00:00+05:30`).toISOString(),
-        feeBeforeDiscountPaise: toPaise(feeValue), approvedDiscountPaise: toPaise(discount),
+        feeBeforeDiscountPaise: toPaise(feeValue), approvedDiscountPaise: discountPaiseFromPercent(feeValue, discount),
         advancePaymentPaise: toPaise(advancePayment),
         ...(toPaise(advancePayment) > 0 ? { advancePaymentMethod: values.get("advancePaymentMethod") } : {}),
         accommodation: stay === "yes", notes: values.get("notes"), idempotencyKey: requestKey,
@@ -171,19 +187,21 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
 
   const feeFor = (courseId, stayValue) => { const course = courses.find((entry) => entry.id === courseId); if (!course) return ""; const paise = stayValue === "yes" && course.stayFeePaise != null ? course.stayFeePaise : course.standardFeePaise; return (paise / 100).toFixed(2); };
   const feeValue = feeOverride ?? feeFor(selectedCourse, stay);
-  const finalFeePaise = Math.max(0, Math.round(Number(feeValue || 0) * 100) - Math.round(Number(discount || 0) * 100));
+  const feePaise = Math.round(Number(feeValue || 0) * 100);
+  const discountPaise = Math.min(feePaise, Math.round((feePaise * Math.max(0, Number(discount || 0))) / 100));
+  const finalFeePaise = Math.max(0, feePaise - discountPaise);
   const remainingPaise = Math.max(0, finalFeePaise - Math.round(Number(advancePayment || 0) * 100));
   const chooseCourse = (courseId) => { setSelectedCourse(courseId); setFeeOverride(null); };
   const chooseStay = (value) => { setStay(value); setFeeOverride(null); };
-  const openNew = () => { setStudentMode("existing"); setPrefillStudent(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
-  const addAnother = (item) => { setStudentMode("existing"); setPrefillStudent(item.student.id); setStudents((current) => (current.some((entry) => entry.id === item.student.id) ? current : [{ id: item.student.id, fullName: item.student.fullName, primaryPhone: item.student.primaryPhone, studentId: item.student.studentId }, ...current])); setSelectedCourse(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
-  const openEdit = (item) => { setEditingAdmission(item); setEditStay(item.accommodation ? "yes" : "no"); setEditFee((item.feeBeforeDiscountPaise / 100).toFixed(2)); setEditDiscount((item.approvedDiscountPaise / 100).toFixed(2)); };
+  const openNew = () => { setStudentMode("existing"); setPrefillStudent(""); setSelectedStudentId(""); setStudentQuery(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
+  const addAnother = (item) => { setStudentMode("existing"); setPrefillStudent(item.student.id); setSelectedStudentId(item.student.id); setStudentQuery(""); setStudents((current) => (current.some((entry) => entry.id === item.student.id) ? current : [{ id: item.student.id, fullName: item.student.fullName, primaryPhone: item.student.primaryPhone, studentId: item.student.studentId }, ...current])); setSelectedCourse(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
+  const openEdit = (item) => { setEditingAdmission(item); setEditStay(item.accommodation ? "yes" : "no"); setEditFee((item.feeBeforeDiscountPaise / 100).toFixed(2)); setEditDiscount(item.feeBeforeDiscountPaise > 0 ? ((item.approvedDiscountPaise / item.feeBeforeDiscountPaise) * 100).toFixed(2) : "0"); };
   const currentCourseFee = (item, stayValue) => { const course = courses.find((entry) => entry.id === item.course.id); if (!course) return null; const paise = stayValue === "yes" && course.stayFeePaise != null ? course.stayFeePaise : course.standardFeePaise; return (paise / 100).toFixed(2); };
   async function saveEdit(event) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     const values = new FormData(event.currentTarget);
     try {
-      await apiRequest(`/v1/admissions/${editingAdmission.id}`, { method: "PATCH", body: JSON.stringify({ accommodation: editStay === "yes", feeBeforeDiscountPaise: toPaise(editFee), approvedDiscountPaise: toPaise(editDiscount), notes: values.get("notes") }) });
+      await apiRequest(`/v1/admissions/${editingAdmission.id}`, { method: "PATCH", body: JSON.stringify({ accommodation: editStay === "yes", feeBeforeDiscountPaise: toPaise(editFee), approvedDiscountPaise: discountPaiseFromPercent(editFee, editDiscount), notes: values.get("notes") }) });
       await refresh(); setEditingAdmission(null); setNotice("Admission updated.");
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
@@ -243,14 +261,14 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
       <FormDialog open={!!editingAdmission && canManage} onOpenChange={(open) => { if (!open) setEditingAdmission(null); }} title="Edit admission" description={editingAdmission ? `${editingAdmission.student.fullName} · ${editingAdmission.course.name} · ${editingAdmission.enrollmentId}` : ""} onSubmit={saveEdit} busy={busy} submitLabel="Save changes" formKey={editingAdmission?.id || "edit"}>
         <Field label="Accommodation (stay)"><Select value={editStay} onChange={(event) => { setEditStay(event.target.value); const fee = editingAdmission ? currentCourseFee(editingAdmission, event.target.value) : null; if (fee) setEditFee(fee); }}><option value="no">Not needed</option><option value="yes">Needs stay</option></Select></Field>
         <Field label="Fee before discount (₹)" hint={editingAdmission && currentCourseFee(editingAdmission, editStay) ? `Current course fee: ₹${currentCourseFee(editingAdmission, editStay)}` : ""}><div className="flex gap-2"><Input type="number" min="0" step="0.01" required value={editFee} onChange={(event) => setEditFee(event.target.value)} />{editingAdmission && currentCourseFee(editingAdmission, editStay) && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={() => setEditFee(currentCourseFee(editingAdmission, editStay))}>Use course fee</Button>}</div></Field>
-        <Field label="Approved discount (₹)"><Input type="number" min="0" step="0.01" required value={editDiscount} onChange={(event) => setEditDiscount(event.target.value)} /></Field>
+        <Field label="Approved discount (%)" hint={editFee ? `≈ ₹${((Number(editFee || 0) * Math.min(100, Math.max(0, Number(editDiscount || 0)))) / 100).toFixed(2)}` : ""}><Input type="number" min="0" max="100" step="0.01" required value={editDiscount} onChange={(event) => setEditDiscount(event.target.value)} /></Field>
         <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={3} defaultValue={editingAdmission?.notes || ""} /></Field>
       </FormDialog>
 
       <Dialog open={dialogOpen && canManage} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-3xl">
           <DialogHeader><DialogTitle>New admission</DialogTitle><DialogDescription>Search first to avoid creating a duplicate student profile.</DialogDescription></DialogHeader>
-          <form key={`${enquiry?.id || "manual"}-${prefillStudent}-${studentMode}-${students.length}`} onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+          <form key={`${enquiry?.id || "manual"}-${prefillStudent}-${studentMode}`} onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
             <DialogBody className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
               <div className="flex gap-6 text-sm sm:col-span-2">
                 <label className="flex items-center gap-2"><input type="radio" checked={studentMode === "existing"} onChange={() => setStudentMode("existing")} className="accent-primary" />Existing student</label>
@@ -258,8 +276,8 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
               </div>
               {studentMode === "existing" ? (
                 <>
-                  <Field label="Find student" className="sm:col-span-2"><div className="flex gap-2"><Input value={studentQuery} onChange={(event) => setStudentQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") findStudent(event); }} placeholder="Name, phone or student ID" /><Button type="button" variant="outline" className="h-11 px-5" onClick={findStudent}>Find</Button></div></Field>
-                  <Field label="Student" className="sm:col-span-2"><Select name="studentId" required defaultValue={enquiry?.student || prefillStudent}><option value="">Select student</option>{students.map((student) => <option key={student.id} value={student.id}>{student.fullName} · {student.primaryPhone} · {student.studentId}</option>)}</Select></Field>
+                  <Field label="Find student" className="sm:col-span-2" hint={students.length ? `${students.length} match${students.length === 1 ? "" : "es"} — pick one below.` : "Search, then pick the student below."}><div className="flex gap-2"><Input value={studentQuery} onChange={(event) => setStudentQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") findStudent(event); }} placeholder="Name, phone or student ID" /><Button type="button" variant="outline" className="h-11 px-5" onClick={findStudent}>Find</Button></div></Field>
+                  <Field label="Student" className="sm:col-span-2"><Select name="studentId" required value={selectedStudentId} onChange={(event) => setSelectedStudentId(event.target.value)}><option value="">Select student</option>{students.map((student) => <option key={student.id} value={student.id}>{student.fullName} · {student.primaryPhone} · {student.studentId}</option>)}</Select></Field>
                 </>
               ) : (
                 <>
@@ -275,10 +293,10 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
               <Field label="Admission date"><Input type="date" name="admissionDate" required defaultValue={todayLocal()} /></Field>
               <Field label="Accommodation (stay)"><Select value={stay} onChange={(event) => chooseStay(event.target.value)}><option value="no">Not needed</option><option value="yes">Needs stay</option></Select></Field>
               <Field label="Agreed fee before discount (₹)" hint={selectedCourse ? "Filled from the course fee. You can change it." : ""}><Input type="number" min="0" step="0.01" name="fee" required value={feeValue} onChange={(event) => setFeeOverride(event.target.value)} /></Field>
-              <Field label="Approved discount (₹)"><Input type="number" min="0" step="0.01" name="discount" required value={discount} onChange={(event) => setDiscount(event.target.value)} /></Field>
+              <Field label="Approved discount (%)" hint={discountPaise ? `≈ ${rupees(discountPaise)}` : ""}><Input type="number" min="0" max="100" step="0.01" name="discount" required value={discount} onChange={(event) => setDiscount(event.target.value)} /></Field>
               <Field label="Advance payment (₹)"><Input type="number" min="0" max={(finalFeePaise / 100).toFixed(2)} step="0.01" name="advancePayment" required value={advancePayment} onChange={(event) => setAdvancePayment(event.target.value)} /></Field>
               <Field label="Advance payment method"><Select name="advancePaymentMethod" defaultValue="cash"><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></Select></Field>
-              <div className="rounded-lg bg-stone-50 p-3 text-sm sm:col-span-2"><div className="flex justify-between"><span>Final fee</span><strong>{rupees(finalFeePaise)}</strong></div><div className="mt-1 flex justify-between"><span>Remaining balance</span><strong>{rupees(remainingPaise)}</strong></div></div>
+              <div className="rounded-lg bg-stone-50 p-3 text-sm sm:col-span-2"><div className="flex justify-between"><span>Discount</span><strong>{rupees(discountPaise)}</strong></div><div className="mt-1 flex justify-between"><span>Final fee</span><strong>{rupees(finalFeePaise)}</strong></div><div className="mt-1 flex justify-between"><span>Remaining balance</span><strong>{rupees(remainingPaise)}</strong></div></div>
               <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={3} /></Field>
             </DialogBody>
             <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" onClick={() => setDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={busy} className="h-11 px-6">{busy ? "Saving…" : "Create admission"}</Button></DialogFooter>

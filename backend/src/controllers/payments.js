@@ -7,7 +7,7 @@ import { refreshSearch } from "../services/search-index.js";
 import { sendPaymentReceipt, deliverPaymentReceipt } from "../services/mail.js";
 
 function validId(id) { if (!mongoose.isValidObjectId(id)) throw new HttpError(400, "VALIDATION_ERROR", "Invalid ID"); }
-function paymentData(item) { return { id: String(item._id), paymentId: item.paymentId, enrollmentId: String(item.enrollment), studentId: String(item.student), amountPaise: item.amountPaise, type: item.type, method: item.method, paymentDate: item.paymentDate, referenceNumber: item.referenceNumber || "", notes: item.notes || "", correctsPayment: item.correctsPayment ? String(item.correctsPayment) : null, recordedBy: String(item.recordedBy) }; }
+function paymentData(item) { return { id: String(item._id), paymentId: item.paymentId, enrollmentId: String(item.enrollment), studentId: String(item.student), amountPaise: item.amountPaise, type: item.type, method: item.method, paymentDate: item.paymentDate, referenceNumber: item.referenceNumber || "", notes: item.notes || "", correctsPayment: item.correctsPayment ? String(item.correctsPayment) : null, recordedBy: String(item.recordedBy), edited: !!item.editedAt, editedAt: item.editedAt || null, editHistory: (item.editHistory || []).map((entry) => ({ at: entry.at, byName: entry.byName || "", reason: entry.reason || "", changes: entry.changes || [] })) }; }
 async function nextPaymentId(year, session) { const counter = await Counter.findOneAndUpdate({ key: `PAY:${year}` }, { $inc: { value: 1 } }, { upsert: true, returnDocument: "after", session }); return `EA-${year}-PAY-${String(counter.value).padStart(4, "0")}`; }
 export function ledger(enrollment, payments) { const finalFeePaise = enrollment.feeBeforeDiscountPaise - enrollment.approvedDiscountPaise; const originals = new Map(payments.filter((item) => item.type !== "correction").map((item) => [String(item._id), item])); const netPaidPaise = payments.reduce((sum, item) => { if (item.type === "payment") return sum + item.amountPaise; if (item.type === "refund") return sum - item.amountPaise; const original = originals.get(String(item.correctsPayment)); return sum + (original?.type === "payment" ? -item.amountPaise : item.amountPaise); }, 0); const outstandingPaise = Math.max(0, finalFeePaise - netPaidPaise); const status = netPaidPaise <= 0 ? "unpaid" : netPaidPaise < finalFeePaise ? "partially_paid" : netPaidPaise === finalFeePaise ? "fully_paid" : "overpaid"; return { finalFeePaise, netPaidPaise, outstandingPaise, status }; }
 export async function listPayments(req, res) { const filter = {}; if (req.query.enrollmentId) { validId(req.query.enrollmentId); filter.enrollment = req.query.enrollmentId; } const items = await Payment.find(filter).sort({ paymentDate: -1, _id: -1 }).limit(100).lean(); res.json({ data: { items: items.map(paymentData) }, error: null }); }
@@ -38,3 +38,41 @@ export async function correctPayment(req, res) {
 }
 
 export async function resendPaymentReceipt(req, res) { validId(req.params.id); const email = await deliverPaymentReceipt(req.params.id); await AuditLog.create({ actor: req.staffUser._id, action: "payment.receipt_resent", entityType: "Payment", entityId: req.params.id, summary: email }); res.json({ data: { sentTo: email }, error: null }); }
+
+const EDITABLE_FIELDS = ["amountPaise", "method", "paymentDate", "referenceNumber", "notes"];
+export async function editPayment(req, res) {
+  validId(req.params.id);
+  const input = req.validatedBody;
+  const session = await mongoose.startSession(); let updated;
+  try { await session.withTransaction(async () => {
+    const original = await Payment.findById(req.params.id).session(session);
+    if (!original) throw new HttpError(404, "NOT_FOUND", "Payment not found");
+    if (original.type === "correction") throw new HttpError(400, "VALIDATION_ERROR", "A correction cannot be edited");
+    if (await Payment.exists({ correctsPayment: original._id }).session(session)) throw new HttpError(409, "CONFLICT", "This transaction has already been reversed; it can no longer be edited");
+    if (original.type === "refund" && !req.staffUser.roles.some((role) => role?.permissions.includes("*") || role?.permissions.includes("payments.refund"))) throw new HttpError(403, "FORBIDDEN", "Refund permission required to edit a refund");
+    const enrollment = await Enrollment.findById(original.enrollment).session(session);
+    const changes = [];
+    for (const field of EDITABLE_FIELDS) {
+      if (input[field] === undefined) continue;
+      const nextValue = field === "paymentDate" ? new Date(input[field]) : field === "referenceNumber" || field === "notes" ? input[field] : input[field];
+      const currentValue = original[field];
+      const isDate = field === "paymentDate";
+      const changed = isDate ? new Date(currentValue).getTime() !== nextValue.getTime() : currentValue !== nextValue;
+      if (!changed) continue;
+      changes.push({ field, from: isDate ? currentValue : (currentValue ?? ""), to: nextValue });
+      original[field] = nextValue;
+    }
+    if (!changes.length) throw new HttpError(400, "VALIDATION_ERROR", "No changes to apply");
+    const others = await Payment.find({ enrollment: enrollment._id, _id: { $ne: original._id } }).session(session);
+    if (ledger(enrollment, [...others, original]).netPaidPaise < 0) throw new HttpError(409, "CONFLICT", "This edit would make the net amount paid negative");
+    await Enrollment.updateOne({ _id: enrollment._id }, { $inc: { financeVersion: 1 } }, { session });
+    original.editedAt = new Date();
+    original.editedBy = req.staffUser._id;
+    original.editHistory = [...(original.editHistory || []), { at: original.editedAt, by: req.staffUser._id, byName: req.staffUser.fullName, reason: input.reason, changes }];
+    await original.save({ session });
+    await AuditLog.create([{ actor: req.staffUser._id, action: "payment.edited", entityType: "Payment", entityId: original._id, summary: `${original.paymentId}: ${changes.map((change) => change.field).join(", ")}` }], { session });
+    updated = original;
+  }); } finally { await session.endSession(); }
+  await refreshSearch(updated.student);
+  res.json({ data: { payment: paymentData(updated) }, error: null });
+}

@@ -22,8 +22,6 @@ import { FormDialog } from "@/components/ui/form-dialog";
 import { PaginationBar, usePaged } from "@/components/ui/pagination";
 import { newUuid } from "@/utils/uuid";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import jsPDF from "jspdf";
-import html2canvas from "html2canvas";
 
 const statusBadge = { unpaid: "danger", partially_paid: "warning", fully_paid: "success", overpaid: "info" };
 const statusLabel = { unpaid: "Unpaid", partially_paid: "Partially paid", fully_paid: "Fully paid", overpaid: "Overpaid" };
@@ -86,10 +84,9 @@ function receiptSheetHtml(item, admission, ledger, profile) {
     <footer class="footer">${contact}</footer>`;
 }
 
-function printReceipt(item, admission, ledger, profile) {
-  const win = window.open("", "_blank", "width=840,height=1100");
-  if (!win) return false;
+function writeReceiptDocument(win, item, admission, ledger, profile) {
   const academy = escapeHtml(profile?.academyName || ACADEMY_NAME);
+  win.document.open();
   win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(item.paymentId)} · ${academy}</title><style>
     @page{size:A4;margin:14mm}*{box-sizing:border-box}body{margin:0;background:#f8f7f5;color:#292524;font:14px Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
     ${receiptStyleText("")}
@@ -98,55 +95,26 @@ function printReceipt(item, admission, ledger, profile) {
     ${receiptSheetHtml(item, admission, ledger, profile)}
   </div><script>window.onload=function(){window.print()}</script></body></html>`);
   win.document.close();
+}
+
+function printReceipt(item, admission, ledger, profile) {
+  const win = window.open("", "_blank", "width=840,height=1100");
+  if (!win) return false;
+  writeReceiptDocument(win, item, admission, ledger, profile);
   return true;
 }
 
-/** Renders the receipt offscreen and rasterizes it into a same-looking A4 PDF. */
-async function buildReceiptPdf(item, admission, ledger, profile) {
-  const captureId = `receipt-pdf-${newUuid()}`;
-  const wrapper = document.createElement("div");
-  wrapper.id = captureId;
-  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", margin: "0", background: "#fff", color: "#292524", font: "14px Arial, Helvetica, sans-serif" });
-  wrapper.innerHTML = `<style>${receiptStyleText(`#${captureId}`)}</style><div class="sheet">${receiptSheetHtml(item, admission, ledger, profile)}</div>`;
-  document.body.appendChild(wrapper);
-  try {
-    const sheetEl = wrapper.querySelector(".sheet");
-    await Promise.all(Array.from(sheetEl.querySelectorAll("img")).map((img) => (img.complete ? Promise.resolve() : new Promise((resolve) => { img.onload = resolve; img.onerror = resolve; }))));
-    const canvas = await html2canvas(sheetEl, { scale: 2, backgroundColor: "#ffffff", useCORS: true });
-    const pdf = new jsPDF({ unit: "mm", format: "a4" });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const imgWidth = pageWidth;
-    const imgHeight = (canvas.height * imgWidth) / canvas.width;
-    const imgData = canvas.toDataURL("image/png");
-    let heightLeft = imgHeight;
-    let position = 0;
-    pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-    heightLeft -= pageHeight;
-    while (heightLeft > 0) {
-      position = heightLeft - imgHeight;
-      pdf.addPage();
-      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
-      heightLeft -= pageHeight;
-    }
-    return pdf;
-  } finally {
-    document.body.removeChild(wrapper);
-  }
-}
-
-async function downloadReceiptPdf(item, admission, ledger, profile) {
-  const pdf = await buildReceiptPdf(item, admission, ledger, profile);
-  pdf.save(`${item.paymentId}.pdf`);
-}
-
-/** Shares the receipt PDF via the OS share sheet (WhatsApp included, where supported). Returns false if the browser can't share files. */
-async function shareReceiptPdf(item, admission, ledger, profile) {
-  const pdf = await buildReceiptPdf(item, admission, ledger, profile);
-  const file = new File([pdf.output("blob")], `${item.paymentId}.pdf`, { type: "application/pdf" });
-  if (typeof navigator === "undefined" || !navigator.canShare || !navigator.canShare({ files: [file] })) return false;
-  await navigator.share({ files: [file], title: `${item.paymentId} receipt`, text: `${admission?.student.fullName || ""} · ${item.paymentId}` });
-  return true;
+/** Opens a print window immediately (so popup blockers allow it), then fills it in once the admission's ledger loads. Prints the most recent payment/refund. */
+function printLatestReceipt(admission, profile) {
+  const win = window.open("", "_blank", "width=840,height=1100");
+  if (!win) return { ok: false };
+  win.document.write(`<p style="font:14px Arial,Helvetica,sans-serif;padding:40px;color:#78716c">Loading receipt…</p>`);
+  const promise = apiRequest(`/v1/payments/ledger/${admission.id}`).then((ledger) => {
+    const latest = ledger.payments.find((entry) => entry.type !== "correction");
+    if (!latest) { win.close(); throw new Error("No payments recorded yet for this admission."); }
+    writeReceiptDocument(win, latest, admission, ledger, profile);
+  }).catch((failure) => { win.close(); throw failure; });
+  return { ok: true, promise };
 }
 
 export function PaymentManagement({ title = "Payments", canManage, canRefund }) {
@@ -173,6 +141,9 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const [reversing, setReversing] = useState(null);
   const [reason, setReason] = useState("");
   const [reverseKey, setReverseKey] = useState(() => newUuid());
+  const [editing, setEditing] = useState(null);
+  const [editReason, setEditReason] = useState("");
+  const [editKey, setEditKey] = useState(() => newUuid());
 
   const listUrl = useCallback(() => {
     const params = new URLSearchParams({ batchId: selectedBatch.id, page: String(page), active: "true" });
@@ -217,9 +188,25 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   const corrected = new Set(ledger?.payments.filter((item) => item.correctsPayment).map((item) => item.correctsPayment));
   const canReverse = (item) => canManage && item.type !== "correction" && !corrected.has(item.id) && (item.type !== "payment" || canRefund);
+  const canEditPayment = (item) => canManage && item.type !== "correction" && !corrected.has(item.id) && (item.type !== "refund" || canRefund);
   const openRecord = (id = "", nextType = "payment") => { setRecordFor(id); setType(nextType); setKey(newUuid()); setError(""); setRecordOpen(true); };
   const open = (id) => { setLedger(null); setSelected(id); setNotice(""); };
   const back = () => { setSelected(""); setLedger(null); setNotice(""); };
+  const openEditPayment = (item) => { setEditing(item); setEditReason(""); setEditKey(newUuid()); setError(""); setNotice(""); };
+  function describeChange(change) {
+    const label = { amountPaise: "Amount", method: "Method", paymentDate: "Date", referenceNumber: "Reference", notes: "Notes" }[change.field] || change.field;
+    const fmt = (value) => (change.field === "amountPaise" ? money(value) : change.field === "paymentDate" ? formatDate(value) : change.field === "method" ? methodLabel(value) : value || "—");
+    return `${label}: ${fmt(change.from)} → ${fmt(change.to)}`;
+  }
+  function editTooltip(item) {
+    return (item.editHistory || []).map((entry) => `${formatDate(entry.at)}${entry.byName ? ` by ${entry.byName}` : ""} — ${entry.reason}\n${entry.changes.map(describeChange).join("; ")}`).join("\n\n");
+  }
+  function quickReceipt(item) {
+    setError(""); setNotice("");
+    const result = printLatestReceipt(item, profile);
+    if (!result.ok) { setError("Allow pop-ups for this site to print receipts."); return; }
+    result.promise.catch((failure) => setError(failure.message));
+  }
 
   async function submit(event) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
@@ -243,6 +230,18 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
       setReversing(null); setReason(""); setReverseKey(newUuid());
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
+  async function saveEditPayment(event) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    const values = new FormData(event.currentTarget); const raw = String(values.get("amount"));
+    try {
+      if (!/^\d+(?:\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) throw new Error("Enter a positive amount with at most two decimal places.");
+      const payload = { amountPaise: Math.round(Number(raw) * 100), method: values.get("method"), paymentDate: new Date(`${values.get("paymentDate")}T12:00:00+05:30`).toISOString(), referenceNumber: values.get("referenceNumber") || "", notes: values.get("notes") || "", reason: editReason };
+      const result = await apiRequest(`/v1/payments/${editing.id}`, { method: "PATCH", body: JSON.stringify(payload) });
+      setLedger(await apiRequest(`/v1/payments/ledger/${selected}`)); await reload();
+      setNotice(`${result.payment.paymentId} updated.`);
+      setEditing(null); setEditReason("");
+    } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
   function whatsappReceipt(item) {
     const digits = String(current?.student.primaryPhone || "").replace(/\D/g, "");
     const phone = digits.length === 10 ? `91${digits}` : digits;
@@ -261,20 +260,6 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
     return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
   }
   function receipt(item) { if (!printReceipt(item, current, ledger, profile)) setError("Allow pop-ups for this site to print receipts."); }
-  async function downloadPdf(item) {
-    setError(""); setNotice("");
-    try { await downloadReceiptPdf(item, current, ledger, profile); }
-    catch { setError("Couldn't generate the PDF. Please try again."); }
-  }
-  async function sharePdf(item) {
-    setError(""); setNotice("");
-    try {
-      const shared = await shareReceiptPdf(item, current, ledger, profile);
-      if (!shared) { await downloadReceiptPdf(item, current, ledger, profile); setNotice("Sharing isn't supported on this device — the PDF was downloaded instead. Attach it manually in WhatsApp."); }
-    } catch (failure) {
-      if (failure?.name !== "AbortError") setError("Couldn't share the PDF. Please try again.");
-    }
-  }
 
   return (
     <div>
@@ -309,15 +294,16 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
                 <TableHeader className="[&_th]:!border-orange-200 [&_th]:!bg-orange-50 [&_th]:!font-bold [&_th]:!text-orange-950"><TableRow className="hover:bg-orange-50"><TableHead className="pl-5">Student</TableHead><TableHead>Course</TableHead><TableHead>Fee</TableHead><TableHead>Paid</TableHead><TableHead>Balance</TableHead><TableHead>Payment status</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
                 <TableBody>
                   {live.map((item) => (
-                    <TableRow key={item.id}>
+                    <TableRow key={item.id} onClick={() => open(item.id)} className="cursor-pointer hover:bg-orange-50">
                       <TableCell className="pl-5"><p className="font-semibold text-stone-900">{item.student.fullName}</p><p className="text-xs text-stone-500">{item.enrollmentId}</p></TableCell>
                       <TableCell>{titleCase(item.course.name)}</TableCell>
                       <TableCell>{money(item.finalFeePaise)}</TableCell>
                       <TableCell>{money(item.paidPaise)}</TableCell>
                       <TableCell className={item.balancePaise > 0 ? "font-semibold text-red-700" : ""}>{money(item.balancePaise)}</TableCell>
                       <TableCell><Badge variant={statusBadge[item.paymentStatus]}>{statusLabel[item.paymentStatus]}</Badge></TableCell>
-                      <TableCell className="pr-5"><div className="flex justify-end gap-2">
+                      <TableCell className="pr-5"><div className="flex justify-end gap-2" onClick={(event) => event.stopPropagation()}>
                         {canManage && item.balancePaise > 0 && <Button type="button" variant="outline" onClick={() => openRecord(item.id)}>Add payment</Button>}
+                        {item.paidPaise > 0 && <Button type="button" variant="outline" onClick={() => quickReceipt(item)}>Receipt</Button>}
                         <IconButton kind="view" label="View history" onClick={() => open(item.id)} />
                         <RowMenu items={[
                           { label: "Record payment", onClick: () => openRecord(item.id), hidden: !canManage },
@@ -352,11 +338,11 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
                         <TableRow key={item.id}>
                           <TableCell className="pl-5 font-medium">{item.paymentId}</TableCell>
                           <TableCell>{formatDate(item.paymentDate)}</TableCell>
-                          <TableCell><span className="capitalize">{item.type}</span>{corrected.has(item.id) && <Badge variant="warning" className="ml-2">Reversed</Badge>}</TableCell>
+                          <TableCell><span className="capitalize">{item.type}</span>{corrected.has(item.id) && <Badge variant="warning" className="ml-2">Reversed</Badge>}{item.edited && <Badge variant="info" className="ml-2" title={editTooltip(item)}>Edited</Badge>}</TableCell>
                           <TableCell className="font-semibold">{(item.type === "refund" || (item.type === "correction" && ledger.payments.find((entry) => entry.id === item.correctsPayment)?.type === "payment")) ? "−" : "+"}{money(item.amountPaise)}</TableCell>
                           <TableCell className="capitalize">{item.method.replaceAll("_", " ")}</TableCell>
                           <TableCell>{item.referenceNumber || "—"}</TableCell>
-                          <TableCell className="pr-5"><div className="flex justify-end gap-2">{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => receipt(item)}>Receipt</Button>}{canManage && item.type !== "correction" && <Button asChild variant="outline"><a href={whatsappReceipt(item)} target="_blank" rel="noreferrer" aria-label={`Send receipt ${item.paymentId} on WhatsApp`}><WhatsAppIcon size={16} /> WhatsApp</a></Button>}{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => downloadPdf(item)}>Download PDF</Button>}{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => sharePdf(item)}>Share PDF</Button>}{canReverse(item) && <Button type="button" variant="outline" className="text-red-700" onClick={() => { setReversing(item); setError(""); setNotice(""); }}>Reverse</Button>}</div></TableCell>
+                          <TableCell className="pr-5"><div className="flex justify-end gap-2">{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => receipt(item)}>Receipt</Button>}{canManage && item.type !== "correction" && <Button asChild variant="outline"><a href={whatsappReceipt(item)} target="_blank" rel="noreferrer" aria-label={`Send receipt ${item.paymentId} on WhatsApp`}><WhatsAppIcon size={16} /> WhatsApp</a></Button>}{canEditPayment(item) && <Button type="button" variant="outline" onClick={() => openEditPayment(item)}>Edit</Button>}{canReverse(item) && <Button type="button" variant="outline" className="text-red-700" onClick={() => { setReversing(item); setError(""); setNotice(""); }}>Reverse</Button>}</div></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -382,6 +368,15 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
 
       <FormDialog open={!!reversing} onOpenChange={(open) => { if (!open) setReversing(null); }} title={reversing ? `Reverse ${reversing.paymentId}` : "Reverse"} description={reversing ? `The original stays in the history. A linked reversal of ${money(reversing.amountPaise)} is added. This cannot be undone.` : ""} onSubmit={reverse} busy={busy} submitLabel="Confirm reversal" busyLabel="Reversing…" formKey={reverseKey} bodyClassName="sm:grid-cols-1">
         <Field label="Reason (at least 5 characters)"><Textarea rows={3} minLength={5} maxLength={2000} required value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
+      </FormDialog>
+
+      <FormDialog open={!!editing} onOpenChange={(open) => { if (!open) setEditing(null); }} title={editing ? `Edit ${editing.paymentId}` : "Edit payment"} description="Changes the entry in place and is logged on its history as an edit. Use Reverse instead if the entry should never have existed." onSubmit={saveEditPayment} busy={busy} submitLabel="Save changes" busyLabel="Saving…" formKey={editKey}>
+        <Field label="Amount (₹)"><Input name="amount" type="number" min="0.01" step="0.01" required defaultValue={editing ? (editing.amountPaise / 100).toFixed(2) : ""} /></Field>
+        <Field label="Method"><Select name="method" defaultValue={editing?.method}>{[["cash", "Cash"], ["upi", "UPI"], ["bank_transfer", "Bank transfer"], ["card", "Card"], ["other", "Other"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>
+        <Field label="Date"><Input name="paymentDate" type="date" required defaultValue={editing ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(editing.paymentDate)) : ""} /></Field>
+        <Field label="Reference"><Input name="referenceNumber" placeholder="UPI / cheque / transaction no." defaultValue={editing?.referenceNumber || ""} /></Field>
+        <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={2} defaultValue={editing?.notes || ""} /></Field>
+        <Field label="Reason for this edit (at least 5 characters)" className="sm:col-span-2"><Textarea rows={2} minLength={5} maxLength={2000} required value={editReason} onChange={(event) => setEditReason(event.target.value)} /></Field>
       </FormDialog>
     </div>
   );

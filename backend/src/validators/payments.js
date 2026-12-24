@@ -8,3 +8,11 @@ export const createPaymentSchema = z.strictObject({
   referenceNumber: z.string().trim().max(120).optional(), notes: z.string().trim().max(2000).optional(),
   idempotencyKey: z.uuid(),
 });
+export const editPaymentSchema = z.strictObject({
+  amountPaise: z.number().int().positive().safe().optional(),
+  method: z.enum(["cash", "upi", "bank_transfer", "card", "other"]).optional(),
+  paymentDate: z.iso.datetime({ offset: true }).optional(),
+  referenceNumber: z.string().trim().max(120).optional(),
+  notes: z.string().trim().max(2000).optional(),
+  reason: z.string().trim().min(5).max(2000),
+}).refine((value) => ["amountPaise", "method", "paymentDate", "referenceNumber", "notes"].some((key) => value[key] !== undefined), { message: "Change at least one field." });

@@ -2,6 +2,7 @@
 
 import { TableSkeleton } from "@/components/ui/skeleton";
 import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
+import { WhatsAppIcon } from "@/components/ui/whatsapp-icon";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
@@ -28,6 +29,7 @@ export function FeedbackManagement({ title = "Feedback", canManage, canComplete 
   const [batchFilter, setBatchFilter] = useState("");
   const filters = useListFilters();
   const [link, setLink] = useState("");
+  const [linkStudent, setLinkStudent] = useState(null);
   const [bulk, setBulk] = useState(null);
   const [response, setResponse] = useState(null);
   const [error, setError] = useState("");
@@ -67,7 +69,7 @@ export function FeedbackManagement({ title = "Feedback", canManage, canComplete 
   }
   async function generate(item) {
     setBusy(true); setError(""); setLink("");
-    try { const result = await apiRequest(`/v1/feedback-links/${item.id}/link`, { method: "POST" }); setLink(`${window.location.origin}/feedback/${result.token}`); setNotice("Copy this private link now. It expires in 7 days and will not be shown again."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+    try { const result = await apiRequest(`/v1/feedback-links/${item.id}/link`, { method: "POST" }); setLinkStudent(item); setLink(`${window.location.origin}/feedback/${result.token}`); setNotice("Copy this private link now. It expires in 7 days and will not be shown again."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
   async function bulkLinks() {
     if (!(await confirm({ title: "Create feedback links?", message: `Create a private feedback link for each of ${needsLink.length} student(s)?`, confirmLabel: "Create links" }))) return;
@@ -116,6 +118,7 @@ export function FeedbackManagement({ title = "Feedback", canManage, canComplete 
                   <TableCell className="pr-5">
                     <div className="flex justify-end gap-2">
                       {item.feedbackStatus === "submitted" && <IconButton kind="view" label="View answers" onClick={() => view(item)} />}
+                      {canManage && item.status === "completed" && item.feedbackStatus !== "submitted" && <button type="button" title={`Share feedback link with ${item.student.fullName} on WhatsApp`} aria-label={`Share feedback link with ${item.student.fullName} on WhatsApp`} disabled={busy} onClick={() => generate(item)} className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-green-300 bg-white text-green-700 hover:bg-green-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-600 disabled:opacity-50"><WhatsAppIcon /></button>}
                       <RowMenu items={[
                         { label: "Mark completed", onClick: () => completeOne(item), hidden: !canComplete || !["confirmed", "ongoing"].includes(item.status), disabled: busy },
                         { label: "Create link", onClick: () => generate(item), hidden: !canManage || item.status !== "completed" || item.feedbackStatus === "submitted", disabled: busy },
@@ -135,7 +138,7 @@ export function FeedbackManagement({ title = "Feedback", canManage, canComplete 
         <DialogContent className="max-w-xl">
           <DialogHeader><DialogTitle>Private feedback link</DialogTitle><DialogDescription>Shown once. Copy it now and send it to the student.</DialogDescription></DialogHeader>
           <DialogBody><p className="break-all rounded-lg bg-stone-50 p-3 font-mono text-sm text-stone-900">{link}</p></DialogBody>
-          <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" onClick={() => setLink("")}>Close</Button><Button type="button" className="h-11 px-6" onClick={async () => { setNotice(""); setNotice((await copyText(link)) ? "Link copied." : "Could not copy automatically. Select the link and copy it by hand."); }}>Copy link</Button></DialogFooter>
+          <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" onClick={() => setLink("")}>Close</Button>{linkStudent && <Button asChild className="h-11 px-5"><a href={whatsapp(linkStudent, link)} target="_blank" rel="noreferrer"><WhatsAppIcon size={16} /> WhatsApp</a></Button>}<Button type="button" className="h-11 px-6" onClick={async () => { setNotice(""); setNotice((await copyText(link)) ? "Link copied." : "Could not copy automatically. Select the link and copy it by hand."); }}>Copy link</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 

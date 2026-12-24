@@ -14,6 +14,15 @@ const paymentSchema = new mongoose.Schema({
   recordedBy: { type: objectId, ref: "User", required: true },
   correctsPayment: { type: objectId, ref: "Payment" },
   idempotencyKey: { type: String, trim: true },
+  editedAt: { type: Date },
+  editedBy: { type: objectId, ref: "User" },
+  editHistory: [{
+    at: { type: Date, required: true },
+    by: { type: objectId, ref: "User", required: true },
+    byName: { type: String, trim: true },
+    reason: { type: String, trim: true },
+    changes: [{ field: String, from: mongoose.Schema.Types.Mixed, to: mongoose.Schema.Types.Mixed }],
+  }],
 }, { timestamps: true });
 paymentSchema.index({ paymentId: 1 }, { unique: true });
 paymentSchema.index({ enrollment: 1, paymentDate: -1 });
