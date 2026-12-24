@@ -22,7 +22,6 @@ export function registrationTemplate() {
   add("If yes, please give details", "long_text");
   add("Declaration", "section");
   add("I have read, understood, and voluntarily agree to all terms and conditions of the Student Enrollment Agreement.", "checkbox", { options: ["I agree"], required: true });
-  add("Date", "date", { required: true });
   return fields;
 }
 

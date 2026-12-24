@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { formatDate, batchTitle, titleCase } from "@/utils/format";
 import { Notify, useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/layout/page-header";
@@ -51,6 +52,7 @@ export function EnquiryManagement({ title = "Enquiries", canManage, canViewId, c
   }, [applied]);
 
   async function reload() { const params = new URLSearchParams(); if (applied.q) params.set("q", applied.q); if (applied.status) params.set("status", applied.status); setItems((await apiRequest(`/v1/enquiries?${params}`)).items); }
+  useAutoRefresh(reload);
   function openForm(item) { setEditing(item); setRows(item?.interests.length ? item.interests.map((entry) => ({ course: entry.course.id, batch: entry.batch?.id || "" })) : [{ course: "", batch: "" }]); setFormOpen(true); setError(""); setNotice(""); }
   const upcoming = (courseId) => batches.filter((batch) => batch.course.id === courseId && ["upcoming", "ongoing"].includes(batch.status));
 

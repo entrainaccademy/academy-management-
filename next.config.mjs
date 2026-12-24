@@ -1,10 +1,9 @@
 /** @type {import('next').NextConfig} */
 // In production the browser talks to this site only; Vercel forwards /api and /socket.io to the backend (BACKEND_URL).
-const backendOrigin = process.env.BACKEND_URL ? new URL(process.env.BACKEND_URL).origin : "";
+const backendOrigin = new URL(process.env.BACKEND_URL || "http://localhost:5000/api").origin;
 
 const nextConfig = {
   rewrites() {
-    if (!backendOrigin) return [];
     return [
       { source: "/api/:path*", destination: `${backendOrigin}/api/:path*` },
       { source: "/socket.io/:path*", destination: `${backendOrigin}/socket.io/:path*` },

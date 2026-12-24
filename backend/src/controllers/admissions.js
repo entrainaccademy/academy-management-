@@ -7,6 +7,7 @@ import { AuditLog } from "../models/identity.js";
 import { HttpError } from "../utils/http-error.js";
 import { refreshSearch } from "../services/search-index.js";
 import { sendAdmissionConfirmation, deliverAdmissionConfirmation } from "../services/mail.js";
+import { sendPaymentReceipt } from "../services/mail.js";
 
 function checkId(id) { if (!mongoose.isValidObjectId(id)) throw new HttpError(400, "VALIDATION_ERROR", "Invalid ID"); }
 async function nextId(prefix, year, session) { const key = `${prefix}:${year}`; const counter = await Counter.findOneAndUpdate({ key }, { $inc: { value: 1 } }, { upsert: true, returnDocument: "after", session }); return `EA-${year}-${prefix}-${String(counter.value).padStart(4, "0")}`; }
@@ -20,17 +21,52 @@ export async function createStudent(req, res) { const session = await mongoose.s
 export async function updateStudent(req, res) { checkId(req.params.id); const session = await mongoose.startSession(); let student; try { await session.withTransaction(async () => { student = await Student.findById(req.params.id).session(session); if (!student) throw new HttpError(404, "NOT_FOUND", "Student not found"); Object.assign(student, req.validatedBody); await student.save({ session }); await AuditLog.create([{ actor: req.staffUser._id, action: "student.updated", entityType: "Student", entityId: student._id, summary: Object.keys(req.validatedBody).join(",") }], { session }); }); } finally { await session.endSession(); } await refreshSearch(student._id); res.json({ data: { student: studentData(student) }, error: null }); }
 
 export async function listAdmissions(req, res) {
-  const items = await Enrollment.find().populate(populate).sort({ admissionDate: -1 }).limit(100).lean();
+  const batchId = req.query.batchId;
+  if (batchId) checkId(batchId);
+  const page = batchId ? Math.max(1, Math.min(100000, Number.parseInt(req.query.page, 10) || 1)) : 1;
+  const filter = batchId ? { batch: batchId } : {};
+  if (batchId && req.query.active === "true") filter.status = { $ne: "cancelled" };
+  const q = batchId ? String(req.query.q || "").trim().slice(0, 100) : "";
+  if (q) {
+    const safe = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const students = await Student.find({ $or: [{ fullName: { $regex: safe, $options: "i" } }, { studentId: { $regex: safe, $options: "i" } }, { primaryPhone: { $regex: safe } }] }).select("_id").lean();
+    filter.$or = [{ student: { $in: students.map((student) => student._id) } }, { enrollmentId: { $regex: safe, $options: "i" } }];
+  }
+  if (batchId && ["unpaid", "partially_paid", "fully_paid", "overpaid"].includes(req.query.paymentStatus)) {
+    const candidates = await Enrollment.find(filter).select("_id feeBeforeDiscountPaise approvedDiscountPaise").lean();
+    const candidatePayments = await Payment.find({ enrollment: { $in: candidates.map((item) => item._id) } }).select("enrollment type amountPaise correctsPayment").lean();
+    const grouped = new Map();
+    for (const payment of candidatePayments) { const key = String(payment.enrollment); grouped.set(key, [...(grouped.get(key) || []), payment]); }
+    filter._id = { $in: candidates.filter((item) => ledger(item, grouped.get(String(item._id)) || []).status === req.query.paymentStatus).map((item) => item._id) };
+  }
+  const total = batchId ? await Enrollment.countDocuments(filter) : undefined;
+  const items = await Enrollment.find(filter).populate(populate).sort({ admissionDate: -1, _id: -1 }).skip(batchId ? (page - 1) * 15 : 0).limit(batchId ? 15 : 100).lean();
   const payments = await Payment.find({ enrollment: { $in: items.map((item) => item._id) } }).select("enrollment type amountPaise correctsPayment").lean();
   const byEnrollment = new Map();
   for (const payment of payments) { const key = String(payment.enrollment); byEnrollment.set(key, [...(byEnrollment.get(key) || []), payment]); }
-  res.json({ data: { items: items.map((item) => { const money = ledger(item, byEnrollment.get(String(item._id)) || []); return { ...admissionData(item), paidPaise: money.netPaidPaise, balancePaise: money.outstandingPaise, paymentStatus: money.status }; }) }, error: null });
+  res.json({ data: { items: items.map((item) => { const money = ledger(item, byEnrollment.get(String(item._id)) || []); return { ...admissionData(item), paidPaise: money.netPaidPaise, balancePaise: money.outstandingPaise, paymentStatus: money.status }; }), ...(batchId ? { total, page } : {}) }, error: null });
+}
+export async function listRegistrationBatches(req, res) {
+  const [batches, counts] = await Promise.all([
+    Batch.find().populate("course", "name").sort({ startDate: -1 }).lean(),
+    Enrollment.aggregate([{ $group: { _id: "$batch", total: { $sum: 1 }, pending: { $sum: { $cond: [{ $and: [{ $ne: ["$status", "cancelled"] }, { $not: [{ $in: ["$registrationStatus", ["submitted", "under_review", "verified"]] }] }] }, 1, 0] } } } }]),
+  ]);
+  const byBatch = new Map(counts.map((entry) => [String(entry._id), entry]));
+  res.json({ data: { items: batches.filter((batch) => byBatch.has(String(batch._id))).map((batch) => ({ id: String(batch._id), name: batch.name, courseName: batch.course?.name || "Course", startDate: batch.startDate, total: byBatch.get(String(batch._id)).total, pending: byBatch.get(String(batch._id)).pending })) }, error: null });
+}
+export async function listPaymentBatches(req, res) {
+  const [batches, counts] = await Promise.all([
+    Batch.find().populate("course", "name").sort({ startDate: -1 }).lean(),
+    Enrollment.aggregate([{ $match: { status: { $ne: "cancelled" } } }, { $group: { _id: "$batch", total: { $sum: 1 } } }]),
+  ]);
+  const byBatch = new Map(counts.map((entry) => [String(entry._id), entry.total]));
+  res.json({ data: { items: batches.filter((batch) => byBatch.has(String(batch._id))).map((batch) => ({ id: String(batch._id), name: batch.name, courseName: batch.course?.name || "Course", startDate: batch.startDate, total: byBatch.get(String(batch._id)) })) }, error: null });
 }
 export async function getAdmission(req, res) { checkId(req.params.id); const item = await Enrollment.findById(req.params.id).populate(populate).lean(); if (!item) throw new HttpError(404, "NOT_FOUND", "Admission not found"); res.json({ data: { admission: admissionData(item) }, error: null }); }
 
 export async function createAdmission(req, res) {
   const input = req.validatedBody; const existing = await Enrollment.findOne({ idempotencyKey: input.idempotencyKey }).populate(populate).lean(); if (existing) return res.json({ data: { admission: admissionData(existing), repeated: true }, error: null });
-  const session = await mongoose.startSession(); let enrollment;
+  const session = await mongoose.startSession(); let enrollment; let advancePayment;
   try { await session.withTransaction(async () => {
     const course = await Course.findOne({ _id: input.courseId, isActive: true }).session(session);
     if (!course) throw new HttpError(400, "VALIDATION_ERROR", "Select an active course");
@@ -44,9 +80,16 @@ export async function createAdmission(req, res) {
     if (!reserved.modifiedCount) throw new HttpError(409, "CONFLICT", "Batch is full");
     const year = new Date(input.admissionDate).getUTCFullYear();
     [enrollment] = await Enrollment.create([{ enrollmentId: await nextId("ADM", year, session), student: student._id, course: course._id, batch: batch._id, admissionDate: new Date(input.admissionDate), feeBeforeDiscountPaise: input.feeBeforeDiscountPaise, approvedDiscountPaise: input.approvedDiscountPaise, accommodation: input.accommodation, admittedBy: req.staffUser._id, notes: input.notes || "", idempotencyKey: input.idempotencyKey }], { session });
+    if (input.advancePaymentPaise > 0) {
+      const paymentId = await nextId("PAY", year, session);
+      [advancePayment] = await Payment.create([{ paymentId, student: student._id, enrollment: enrollment._id, amountPaise: input.advancePaymentPaise, type: "payment", method: input.advancePaymentMethod, paymentDate: new Date(input.admissionDate), notes: "Advance payment at admission", recordedBy: req.staffUser._id, idempotencyKey: `${input.idempotencyKey}:advance` }], { session });
+      enrollment.financeVersion += 1;
+      await enrollment.save({ session });
+      await AuditLog.create([{ actor: req.staffUser._id, action: "payment.recorded", entityType: "Payment", entityId: advancePayment._id, summary: paymentId }], { session });
+    }
     await AuditLog.create([{ actor: req.staffUser._id, action: "admission.created", entityType: "Enrollment", entityId: enrollment._id, summary: enrollment.enrollmentId }], { session });
   }); } catch (error) { if (error.code === 11000) { const repeated = await Enrollment.findOne({ idempotencyKey: input.idempotencyKey }).populate(populate).lean(); if (repeated) return res.json({ data: { admission: admissionData(repeated), repeated: true }, error: null }); } throw error; } finally { await session.endSession(); }
-  await enrollment.populate(populate); await refreshSearch(enrollment.student._id); sendAdmissionConfirmation(enrollment._id); res.status(201).json({ data: { admission: admissionData(enrollment), repeated: false }, error: null });
+  await enrollment.populate(populate); await refreshSearch(enrollment.student._id); sendAdmissionConfirmation(enrollment._id); if (advancePayment) sendPaymentReceipt(advancePayment._id); res.status(201).json({ data: { admission: admissionData(enrollment), repeated: false }, error: null });
 }
 
 export async function updateAdmission(req, res) { checkId(req.params.id); const input = req.validatedBody; const session = await mongoose.startSession(); let enrollment; try { await session.withTransaction(async () => { enrollment = await Enrollment.findById(req.params.id).session(session); if (!enrollment) throw new HttpError(404, "NOT_FOUND", "Admission not found"); if (enrollment.status === "cancelled") throw new HttpError(409, "CONFLICT", "Cancelled admissions cannot be changed"); if (input.batchId && String(enrollment.batch) !== input.batchId) { const target = await Batch.findOne({ _id: input.batchId, course: enrollment.course, status: { $in: ["upcoming", "ongoing"] } }).session(session); if (!target) throw new HttpError(400, "VALIDATION_ERROR", "Select a batch for the same course"); const reserved = await Batch.updateOne({ _id: target._id, enrolledCount: { $lt: target.capacity } }, { $inc: { enrolledCount: 1 } }, { session }); if (!reserved.modifiedCount) throw new HttpError(409, "CONFLICT", "Target batch is full"); await Batch.updateOne({ _id: enrollment.batch }, { $inc: { enrolledCount: -1 } }, { session }); enrollment.batch = target._id; } if (input.status === "cancelled") { await Batch.updateOne({ _id: enrollment.batch }, { $inc: { enrolledCount: -1 } }, { session }); enrollment.cancelledAt = new Date(); } if (input.status) enrollment.status = input.status; if (input.notes !== undefined) enrollment.notes = input.notes; if (input.accommodation !== undefined) enrollment.accommodation = input.accommodation; if (input.feeBeforeDiscountPaise !== undefined) enrollment.feeBeforeDiscountPaise = input.feeBeforeDiscountPaise; if (input.approvedDiscountPaise !== undefined) enrollment.approvedDiscountPaise = input.approvedDiscountPaise; if (enrollment.approvedDiscountPaise > enrollment.feeBeforeDiscountPaise) throw new HttpError(400, "VALIDATION_ERROR", "Discount cannot be more than the fee"); if (input.feeBeforeDiscountPaise !== undefined || input.approvedDiscountPaise !== undefined) enrollment.financeVersion += 1; await enrollment.save({ session }); await AuditLog.create([{ actor: req.staffUser._id, action: "admission.updated", entityType: "Enrollment", entityId: enrollment._id, summary: Object.keys(input).join(",") }], { session }); }); } finally { await session.endSession(); } await enrollment.populate(populate); await refreshSearch(enrollment.student._id); res.json({ data: { admission: admissionData(enrollment) }, error: null }); }

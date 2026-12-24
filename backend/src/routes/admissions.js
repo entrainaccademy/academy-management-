@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { listStudents, getStudent, createStudent, updateStudent, listAdmissions, getAdmission, createAdmission, updateAdmission, resendAdmissionEmail } from "../controllers/admissions.js";
+import { listStudents, getStudent, createStudent, updateStudent, listAdmissions, listRegistrationBatches, listPaymentBatches, getAdmission, createAdmission, updateAdmission, resendAdmissionEmail } from "../controllers/admissions.js";
 import { requireAuth, requirePermission } from "../middleware/auth.js";
 import { deleteStudent, deleteAdmission, mergeStudent } from "../controllers/removals.js";
 import { validateBody } from "../middleware/validate.js";
@@ -15,6 +15,8 @@ studentsRouter.delete("/:id", requirePermission("students.manage"), deleteStuden
 
 export const admissionsRouter = Router(); admissionsRouter.use(requireAuth);
 admissionsRouter.get("/", requirePermission("admissions.read"), listAdmissions);
+admissionsRouter.get("/registration-batches", requirePermission("registrations.read"), listRegistrationBatches);
+admissionsRouter.get("/payment-batches", requirePermission("payments.read"), listPaymentBatches);
 admissionsRouter.get("/:id", requirePermission("admissions.read"), getAdmission);
 admissionsRouter.post("/", requirePermission("admissions.manage"), validateBody(createAdmissionSchema), createAdmission);
 admissionsRouter.patch("/:id", requirePermission("admissions.manage"), validateBody(updateAdmissionSchema), updateAdmission);

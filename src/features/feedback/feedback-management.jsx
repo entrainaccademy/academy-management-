@@ -4,6 +4,7 @@ import { TableSkeleton } from "@/components/ui/skeleton";
 import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { Notify, useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -40,6 +41,7 @@ export function FeedbackManagement({ title = "Feedback", canManage, canComplete 
     return () => { active = false; };
   }, []);
 
+  useAutoRefresh(refresh);
   const batchOptions = [...new Map(items.map((item) => [item.batch.id, item.batch.name])).entries()];
   const filtered = items.filter((item) => (!batchFilter || item.batch.id === batchFilter) && passesFilters(filters, { courseIds: item.course.id, date: item.admissionDate }));
   const { rows, controls } = usePaged(filtered, 15, `${batchFilter}|${filters.key}`);

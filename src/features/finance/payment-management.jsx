@@ -1,13 +1,15 @@
 "use client";
 import { CardsSkeleton, TableSkeleton } from "@/components/ui/skeleton";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { apiRequest } from "@/lib/api-client";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { formatDate } from "@/utils/format";
 import { ACADEMY_NAME } from "@/constants/branding";
 import { logoHtml } from "@/utils/logo-html";
+import { exportCsv } from "@/utils/export-csv";
 import { ArrowLeft, Plus, Search } from "lucide-react";
-import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { IconButton } from "@/components/ui/icon-button";
+import { WhatsAppIcon } from "@/components/ui/whatsapp-icon";
 import { RowMenu } from "@/components/ui/row-menu";
 import { titleCase } from "@/utils/format";
 import { Notify } from "@/components/ui/toast";
@@ -17,9 +19,11 @@ import { Badge } from "@/components/ui/badge";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { FormDialog } from "@/components/ui/form-dialog";
-import { usePaged } from "@/components/ui/pagination";
+import { PaginationBar, usePaged } from "@/components/ui/pagination";
 import { newUuid } from "@/utils/uuid";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import jsPDF from "jspdf";
+import html2canvas from "html2canvas";
 
 const statusBadge = { unpaid: "danger", partially_paid: "warning", fully_paid: "success", overpaid: "info" };
 const statusLabel = { unpaid: "Unpaid", partially_paid: "Partially paid", fully_paid: "Fully paid", overpaid: "Overpaid" };
@@ -28,23 +32,135 @@ const money = (value) => `₹${(value / 100).toLocaleString("en-IN", { minimumFr
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const methodLabel = (value) => value.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase());
 
-function printReceipt(item, admission, ledger, profile) {
-  const win = window.open("", "_blank", "width=720,height=900");
-  if (!win) return false;
+const RECEIPT_RULES = [
+  [".sheet", "max-width:800px;min-height:1000px;margin:20px auto;background:#fff;padding:44px 48px;box-shadow:0 8px 32px #29252412;display:flex;flex-direction:column"],
+  [".top", "display:flex;align-items:flex-start;justify-content:space-between;gap:30px"],
+  [".brand img", "max-width:300px;max-height:90px;object-fit:contain;object-position:left"],
+  [".brand p", "max-width:340px;margin:12px 0 0;color:#78716c;line-height:1.5;white-space:pre-line"],
+  [".eyebrow", "margin:0;color:#b8860b;font-size:11px;font-weight:700;letter-spacing:.18em;text-transform:uppercase"],
+  [".title", "text-align:right"],
+  [".title h1", "margin:9px 0 0;font-size:36px;font-weight:600;letter-spacing:.17em;color:#1e3a5f"],
+  [".rule", "height:3px;background:linear-gradient(90deg,#1e3a5f,#b8860b);margin:30px 0 24px"],
+  [".details", "display:grid;grid-template-columns:1fr 1fr;gap:28px;background:#f6efe0;padding:25px 28px;border-radius:12px"],
+  [".details h2", "margin:0 0 10px;color:#1e3a5f;font-size:11px;letter-spacing:.12em;text-transform:uppercase"],
+  [".details p", "margin:5px 0;line-height:1.45"],
+  [".details .right", "text-align:right"],
+  [".details strong", "font-size:17px"],
+  [".muted", "color:#78716c"],
+  [".meta", "display:flex;justify-content:space-between;gap:20px;padding:22px 0 28px;font-size:13px"],
+  [".meta strong", "color:#292524"],
+  [".items", "width:100%;border-collapse:collapse"],
+  [".items th", "background:#1e3a5f;color:#fff;text-align:left;padding:14px 16px;font-size:11px;letter-spacing:.08em;text-transform:uppercase"],
+  [".items th:last-child,.items td:last-child", "text-align:right"],
+  [".items td", "padding:20px 16px;border-bottom:1px solid #e7e5e4"],
+  [".items td span", "display:block;margin-top:5px;color:#78716c;font-size:12px"],
+  [".summary", "width:300px;max-width:100%;margin:24px 0 0 auto"],
+  [".summary div", "display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid #e7e5e4"],
+  [".summary .grand", "margin-top:8px;padding:16px 12px;border:0;border-radius:8px;background:#f6efe0;color:#1e3a5f;font-size:17px;font-weight:700"],
+  [".note", "margin-top:35px;color:#78716c;font-size:12px;line-height:1.6"],
+  [".footer", "margin-top:auto;padding-top:28px;border-top:1px solid #e4cf9b;color:#78716c;font-size:11px;text-align:center"],
+  [".footer span", "color:#b8860b;padding:0 8px"],
+];
+
+/** Renders the rule set, optionally scoped under a selector prefix (for offscreen PDF capture). */
+function receiptStyleText(scope) {
+  const prefix = scope ? `${scope} ` : "";
+  const rules = RECEIPT_RULES.map(([selector, decl]) => `${selector.split(",").map((part) => `${prefix}${part.trim()}`).join(",")}{${decl}}`).join("");
+  return `${prefix}*{box-sizing:border-box}${rules}`;
+}
+
+/** The receipt's markup, identical for the print window and the PDF capture. */
+function receiptSheetHtml(item, admission, ledger, profile) {
   const refund = item.type === "refund";
-  const rows = [["Receipt no.", item.paymentId], ["Date", formatDate(item.paymentDate)], ["Student", admission?.student.fullName], ["Admission", ledger.enrollmentId], ["Course", admission?.course.name], ["Method", methodLabel(item.method)], ["Reference", item.referenceNumber || "—"], ["Notes", item.notes || "—"]];
-  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(item.paymentId)}</title><style>body{font-family:Georgia,serif;color:#292524;margin:48px}h1{margin:0;font-size:22px}p.sub{margin:4px 0 28px;color:#78716c;font-size:13px;letter-spacing:.1em;text-transform:uppercase}table{width:100%;border-collapse:collapse;font-size:14px}td{padding:9px 0;border-bottom:1px solid #e7e5e4}td:first-child{color:#667;width:35%}.total{margin-top:28px;font-size:24px}.note{margin-top:40px;font-size:11px;color:#778}</style></head><body>${logoHtml(64)}${profile?.address || profile?.phone || profile?.email ? `<p class="sub">${escapeHtml([profile.address, profile.phone, profile.email].filter(Boolean).join(" · "))}</p>` : ""}<p class="sub">${refund ? "Refund receipt" : "Payment receipt"}</p><table>${rows.map(([label, value]) => `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`).join("")}</table><p class="total">${refund ? "Refunded" : "Received"}: <strong>${escapeHtml(money(item.amountPaise))}</strong></p><p class="note">Balance after all recorded transactions: ${escapeHtml(money(ledger.outstandingPaise))} outstanding. ${escapeHtml(profile?.receiptFooter || "This is a record of a manually entered transaction.")}</p><script>window.onload=function(){window.print()}</script></body></html>`);
+  const student = escapeHtml(admission?.student.fullName || "Student");
+  const course = escapeHtml(admission?.course.name || "Course");
+  const amount = escapeHtml(money(item.amountPaise));
+  const balance = escapeHtml(money(ledger.outstandingPaise));
+  const contact = [profile?.phone, profile?.email, "www.entrainacademy.co"].filter(Boolean).map(escapeHtml).join(" <span>•</span> ");
+  return `<header class="top"><div class="brand">${logoHtml(76, "/images/entrain-receipt-logo.png", "0")}<p>${escapeHtml(profile?.address || "Manjeri, Kerala, India")}</p></div><div class="title"><p class="eyebrow">${refund ? "Refund confirmation" : "Payment confirmation"}</p><h1>RECEIPT</h1></div></header><div class="rule"></div>
+    <section class="details"><div><h2>Issued to</h2><p><strong>${student}</strong></p><p>${escapeHtml(admission?.student.primaryPhone || "")}</p><p class="muted">${course}</p></div><div class="right"><h2>Receipt details</h2><p><strong>${escapeHtml(item.paymentId)}</strong></p><p>Date: ${escapeHtml(formatDate(item.paymentDate))}</p><p>Admission: ${escapeHtml(ledger.enrollmentId)}</p></div></section>
+    <div class="meta"><div><span class="muted">Payment method</span><br><strong>${escapeHtml(methodLabel(item.method))}</strong></div>${item.referenceNumber ? `<div><span class="muted">Reference</span><br><strong>${escapeHtml(item.referenceNumber)}</strong></div>` : ""}</div>
+    <table class="items"><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody><tr><td>${refund ? "Refund for" : "Payment for"} ${course}<span>${escapeHtml(ledger.enrollmentId)}</span></td><td>${amount}</td></tr></tbody></table>
+    <div class="summary"><div><span>Final course fee</span><strong>${escapeHtml(money(ledger.finalFeePaise))}</strong></div><div><span>Net paid to date</span><strong>${escapeHtml(money(ledger.netPaidPaise))}</strong></div><div><span>Current balance</span><strong>${balance}</strong></div><div class="grand"><span>${refund ? "Refunded" : "Received"}</span><strong>${amount}</strong></div></div>
+    ${item.notes ? `<p class="note">Note: ${escapeHtml(item.notes)}</p>` : ""}<p class="note">${escapeHtml(profile?.receiptFooter || "Thank you for choosing Entrain Academy.")}</p>
+    <footer class="footer">${contact}</footer>`;
+}
+
+function printReceipt(item, admission, ledger, profile) {
+  const win = window.open("", "_blank", "width=840,height=1100");
+  if (!win) return false;
+  const academy = escapeHtml(profile?.academyName || ACADEMY_NAME);
+  win.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(item.paymentId)} · ${academy}</title><style>
+    @page{size:A4;margin:14mm}*{box-sizing:border-box}body{margin:0;background:#f8f7f5;color:#292524;font:14px Arial,Helvetica,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    ${receiptStyleText("")}
+    @media print{body{background:#fff}.sheet{min-height:265mm;max-width:none;margin:0;padding:0;box-shadow:none}}
+  </style></head><body><div class="sheet">
+    ${receiptSheetHtml(item, admission, ledger, profile)}
+  </div><script>window.onload=function(){window.print()}</script></body></html>`);
   win.document.close();
+  return true;
+}
+
+/** Renders the receipt offscreen and rasterizes it into a same-looking A4 PDF. */
+async function buildReceiptPdf(item, admission, ledger, profile) {
+  const captureId = `receipt-pdf-${newUuid()}`;
+  const wrapper = document.createElement("div");
+  wrapper.id = captureId;
+  Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", margin: "0", background: "#fff", color: "#292524", font: "14px Arial, Helvetica, sans-serif" });
+  wrapper.innerHTML = `<style>${receiptStyleText(`#${captureId}`)}</style><div class="sheet">${receiptSheetHtml(item, admission, ledger, profile)}</div>`;
+  document.body.appendChild(wrapper);
+  try {
+    const sheetEl = wrapper.querySelector(".sheet");
+    await Promise.all(Array.from(sheetEl.querySelectorAll("img")).map((img) => (img.complete ? Promise.resolve() : new Promise((resolve) => { img.onload = resolve; img.onerror = resolve; }))));
+    const canvas = await html2canvas(sheetEl, { scale: 2, backgroundColor: "#ffffff", useCORS: true });
+    const pdf = new jsPDF({ unit: "mm", format: "a4" });
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const imgWidth = pageWidth;
+    const imgHeight = (canvas.height * imgWidth) / canvas.width;
+    const imgData = canvas.toDataURL("image/png");
+    let heightLeft = imgHeight;
+    let position = 0;
+    pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+    heightLeft -= pageHeight;
+    while (heightLeft > 0) {
+      position = heightLeft - imgHeight;
+      pdf.addPage();
+      pdf.addImage(imgData, "PNG", 0, position, imgWidth, imgHeight);
+      heightLeft -= pageHeight;
+    }
+    return pdf;
+  } finally {
+    document.body.removeChild(wrapper);
+  }
+}
+
+async function downloadReceiptPdf(item, admission, ledger, profile) {
+  const pdf = await buildReceiptPdf(item, admission, ledger, profile);
+  pdf.save(`${item.paymentId}.pdf`);
+}
+
+/** Shares the receipt PDF via the OS share sheet (WhatsApp included, where supported). Returns false if the browser can't share files. */
+async function shareReceiptPdf(item, admission, ledger, profile) {
+  const pdf = await buildReceiptPdf(item, admission, ledger, profile);
+  const file = new File([pdf.output("blob")], `${item.paymentId}.pdf`, { type: "application/pdf" });
+  if (typeof navigator === "undefined" || !navigator.canShare || !navigator.canShare({ files: [file] })) return false;
+  await navigator.share({ files: [file], title: `${item.paymentId} receipt`, text: `${admission?.student.fullName || ""} · ${item.paymentId}` });
   return true;
 }
 
 export function PaymentManagement({ title = "Payments", canManage, canRefund }) {
   const [profile, setProfile] = useState(null);
   const [admissions, setAdmissions] = useState([]);
+  const [batches, setBatches] = useState([]);
+  const [batchQuery, setBatchQuery] = useState("");
+  const [selectedBatch, setSelectedBatch] = useState(null);
+  const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
+  const [appliedSearch, setAppliedSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
-  const filters = useListFilters();
   const [selected, setSelected] = useState("");
   const [ledger, setLedger] = useState(null);
   const [recordOpen, setRecordOpen] = useState(false);
@@ -58,13 +174,30 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const [reason, setReason] = useState("");
   const [reverseKey, setReverseKey] = useState(() => newUuid());
 
-  const reload = async () => { const data = await apiRequest("/v1/admissions"); setAdmissions(data.items); };
+  const listUrl = useCallback(() => {
+    const params = new URLSearchParams({ batchId: selectedBatch.id, page: String(page), active: "true" });
+    if (appliedSearch) params.set("q", appliedSearch);
+    if (statusFilter) params.set("paymentStatus", statusFilter);
+    return `/v1/admissions?${params}`;
+  }, [selectedBatch, page, appliedSearch, statusFilter]);
+  const reload = async () => {
+    if (!selectedBatch) return;
+    const [admissionData, batchData] = await Promise.all([apiRequest(listUrl()), apiRequest("/v1/admissions/payment-batches")]);
+    setAdmissions(admissionData.items); setTotal(admissionData.total); setBatches(batchData.items);
+  };
+  useAutoRefresh(reload);
   useEffect(() => { apiRequest("/v1/settings/academy").then((data) => setProfile(data.profile)).catch(() => {}); }, []);
   useEffect(() => {
     let active = true;
-    apiRequest("/v1/admissions").then((data) => { if (active) setAdmissions(data.items); }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoading(false); });
+    apiRequest("/v1/admissions/payment-batches").then((data) => { if (active) setBatches(data.items); }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+  useEffect(() => {
+    if (!selectedBatch) return;
+    let active = true;
+    apiRequest(listUrl()).then((data) => { if (active) { setAdmissions(data.items); setTotal(data.total); } }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [selectedBatch, listUrl]);
   useEffect(() => {
     if (!selected) return undefined;
     let active = true;
@@ -73,13 +206,11 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   }, [selected]);
 
   const live = admissions.filter((item) => item.status !== "cancelled");
-  const filtered = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    return live.filter((item) => passesFilters(filters, { courseIds: item.course.id, date: item.admissionDate }) && (!statusFilter || item.paymentStatus === statusFilter) && (!needle || [item.student.fullName, item.student.studentId, item.student.primaryPhone, item.enrollmentId, item.course.name].some((value) => String(value || "").toLowerCase().includes(needle))));
-  }, [live, search, statusFilter, filters]);
-  const listPaged = usePaged(filtered, 15, `${search}|${statusFilter}|${filters.key}`);
+  const visibleBatches = batches.filter((batch) => `${batch.name} ${batch.courseName}`.toLowerCase().includes(batchQuery.trim().toLowerCase()));
+  const { rows: batchRows, controls: batchControls } = usePaged(visibleBatches, 12, batchQuery);
   const historyPaged = usePaged(ledger?.payments || [], 10, selected);
-  const totals = filtered.reduce((sum, item) => ({ fee: sum.fee + item.finalFeePaise, paid: sum.paid + item.paidPaise, due: sum.due + item.balancePaise }), { fee: 0, paid: 0, due: 0 });
+  const totals = live.reduce((sum, item) => ({ fee: sum.fee + item.finalFeePaise, paid: sum.paid + item.paidPaise, due: sum.due + item.balancePaise }), { fee: 0, paid: 0, due: 0 });
+  const selectBatch = (batch) => { setLoading(true); setSelectedBatch(batch); setAdmissions([]); setTotal(0); setPage(1); setSearch(""); setAppliedSearch(""); setStatusFilter(""); };
 
   const current = admissions.find((item) => item.id === selected);
   const target = admissions.find((item) => item.id === recordFor);
@@ -112,34 +243,72 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
       setReversing(null); setReason(""); setReverseKey(newUuid());
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
-  async function resendReceipt(item) {
-    setBusy(true); setError(""); setNotice("");
-    try { const data = await apiRequest(`/v1/payments/${item.id}/resend-receipt`, { method: "POST" }); setNotice(`Receipt ${item.paymentId} emailed to ${data.sentTo}.`); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  function whatsappReceipt(item) {
+    const digits = String(current?.student.primaryPhone || "").replace(/\D/g, "");
+    const phone = digits.length === 10 ? `91${digits}` : digits;
+    const lines = [
+      `${profile?.academyName || ACADEMY_NAME} · ${item.type === "refund" ? "Refund" : "Payment"} receipt`,
+      `Receipt: ${item.paymentId}`,
+      `Student: ${current?.student.fullName || ""}`,
+      `Admission: ${ledger.enrollmentId}`,
+      `Course: ${current?.course.name || ""}`,
+      `Date: ${formatDate(item.paymentDate)}`,
+      `${item.type === "refund" ? "Refunded" : "Received"}: ${money(item.amountPaise)}`,
+      `Method: ${methodLabel(item.method)}`,
+      ...(item.referenceNumber ? [`Reference: ${item.referenceNumber}`] : []),
+      `Current outstanding balance: ${money(ledger.outstandingPaise)}`,
+    ];
+    return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
   }
   function receipt(item) { if (!printReceipt(item, current, ledger, profile)) setError("Allow pop-ups for this site to print receipts."); }
+  async function downloadPdf(item) {
+    setError(""); setNotice("");
+    try { await downloadReceiptPdf(item, current, ledger, profile); }
+    catch { setError("Couldn't generate the PDF. Please try again."); }
+  }
+  async function sharePdf(item) {
+    setError(""); setNotice("");
+    try {
+      const shared = await shareReceiptPdf(item, current, ledger, profile);
+      if (!shared) { await downloadReceiptPdf(item, current, ledger, profile); setNotice("Sharing isn't supported on this device — the PDF was downloaded instead. Attach it manually in WhatsApp."); }
+    } catch (failure) {
+      if (failure?.name !== "AbortError") setError("Couldn't share the PDF. Please try again.");
+    }
+  }
 
   return (
     <div>
       <Notify error={error} /><Notify notice={notice} />
 
-      {!selected ? (
+      {!selectedBatch ? (
         <>
-          <PageHeader title={title}>{canManage && <Button type="button" onClick={() => openRecord()} className="h-11 gap-2 px-5"><Plus size={16} aria-hidden="true" />Record payment</Button>}</PageHeader>
+          <PageHeader title={title} />
+          <section className="flex h-[calc(100dvh-12rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-orange-50 px-5 py-4"><div><h2 className="text-lg font-bold text-orange-950">Batches</h2><p className="text-xs text-orange-900/70">Choose a batch to view its payments and balances.</p></div><Input value={batchQuery} onChange={(event) => setBatchQuery(event.target.value)} placeholder="Search batch or course" aria-label="Search batches" className="h-10 w-full max-w-xs bg-white" /></div>
+            {loading ? <TableSkeleton columns={5} /> : batchRows.length ? <Table showScrollbar className="min-w-[700px]"><TableHeader className="[&_th]:!border-orange-200 [&_th]:!bg-orange-50 [&_th]:!font-bold [&_th]:!text-orange-950"><TableRow className="hover:bg-orange-50"><TableHead className="pl-5">Batch</TableHead><TableHead>Course</TableHead><TableHead>Start date</TableHead><TableHead>Students</TableHead><TableHead className="pr-5 text-right">Action</TableHead></TableRow></TableHeader><TableBody>{batchRows.map((batch) => <TableRow key={batch.id} role="button" tabIndex={0} aria-label={`View payments in ${batch.name}`} onClick={() => selectBatch(batch)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectBatch(batch); } }} className="cursor-pointer border-b-2 !border-stone-200 even:bg-stone-50/60 hover:!bg-orange-50 focus-visible:bg-orange-50 focus-visible:outline-2 focus-visible:outline-primary"><TableCell className="pl-5 font-semibold text-stone-900">{batch.name}</TableCell><TableCell>{titleCase(batch.courseName)}</TableCell><TableCell>{formatDate(batch.startDate)}</TableCell><TableCell>{batch.total}</TableCell><TableCell className="pr-5 text-right font-semibold text-primary">View students →</TableCell></TableRow>)}</TableBody></Table> : <p className="px-5 py-12 text-center text-sm text-stone-500">{batchQuery ? "No batches match your search." : "No admitted batches yet."}</p>}
+            {batchControls}
+          </section>
+        </>
+      ) : !selected ? (
+        <>
+          <PageHeader title={title} />
           <div className="mb-4 grid gap-4 sm:grid-cols-3">
-            {[["Total fees", totals.fee, "bg-[#fff1e7] border-[#fed7aa]"], ["Collected", totals.paid, "bg-[#eef3e6] border-[#d6e2c3]"], ["Balance to collect", totals.due, "bg-[#fde9e3] border-[#f8cfc4]"]].map(([label, value, tone]) => <div key={label} className={`rounded-2xl border p-4 shadow-sm ${tone}`}><p className="text-sm font-medium text-stone-700">{label}</p><p className="mt-1 font-sans text-2xl font-semibold text-stone-900">{money(value)}</p></div>)}
+            {[["Fees on this page", totals.fee, "bg-[#fff1e7] border-[#fed7aa]"], ["Collected on this page", totals.paid, "bg-[#eef3e6] border-[#d6e2c3]"], ["Balance on this page", totals.due, "bg-[#fde9e3] border-[#f8cfc4]"]].map(([label, value, tone]) => <div key={label} className={`rounded-2xl border p-4 shadow-sm ${tone}`}><p className="text-sm font-medium text-stone-700">{label}</p><p className="mt-1 font-sans text-2xl font-semibold text-stone-900">{money(value)}</p></div>)}
           </div>
           <section className="flex h-[calc(100dvh-21rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
-            <div className="flex flex-wrap items-center gap-3 border-b border-stone-100 p-4">
-              <div className="relative w-full max-w-xs"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, phone, ID or course…" aria-label="Search payments" className="h-10 pl-9" /></div>
-              <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by payment status" className="h-10 w-48"><option value="">All payment statuses</option>{Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
-              <FilterFields filters={filters} courses={courseOptions(live, (item) => item.course)} label="Admitted" onClear={() => { setSearch(""); setStatusFilter(""); }} />
-              <ExportButton filename="payments" rows={filtered} columns={[["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Paid (INR)", (r) => (r.paidPaise / 100).toFixed(2)], ["Balance (INR)", (r) => (r.balancePaise / 100).toFixed(2)], ["Payment status", (r) => statusLabel[r.paymentStatus]]]} />
+            <div className="flex flex-wrap items-center gap-3 border-b border-orange-200 bg-orange-50 p-4">
+              <Button type="button" variant="outline" onClick={() => setSelectedBatch(null)}>← Batches</Button>
+              <div className="mr-auto border-l-4 border-primary pl-3"><h2 className="text-lg font-bold text-orange-950">{selectedBatch.name}</h2><p className="text-sm font-medium text-orange-900/75">{titleCase(selectedBatch.courseName)} · {selectedBatch.total} students</p></div>
+              <form onSubmit={(event) => { event.preventDefault(); if (search.trim() !== appliedSearch || page !== 1) { setLoading(true); setPage(1); setAppliedSearch(search.trim()); } }} className="flex gap-2"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search student or ID" aria-label="Search students in batch" className="h-10 w-48 bg-white" /><Button type="submit" variant="outline">Search</Button></form>
+              <Select value={statusFilter} onChange={(event) => { setLoading(true); setPage(1); setStatusFilter(event.target.value); }} aria-label="Filter by payment status" className="h-10 w-48 bg-white"><option value="">All payment statuses</option>{Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
+              {canManage && <Button type="button" onClick={() => openRecord()} disabled={!live.length}>Record payment</Button>}
+              <Button type="button" variant="outline" disabled={!live.length} onClick={() => exportCsv("payments-page", [["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Paid (INR)", (r) => (r.paidPaise / 100).toFixed(2)], ["Balance (INR)", (r) => (r.balancePaise / 100).toFixed(2)], ["Payment status", (r) => statusLabel[r.paymentStatus]]], live)}>Export page</Button>
             </div>
-            {loading ? <TableSkeleton columns={7} /> : listPaged.rows.length ? (
-              <Table className="min-w-[900px]">
-                <TableHeader><TableRow className="hover:bg-stone-100"><TableHead className="pl-5">Student</TableHead><TableHead>Course</TableHead><TableHead>Fee</TableHead><TableHead>Paid</TableHead><TableHead>Balance</TableHead><TableHead>Payment status</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
+            {loading ? <TableSkeleton columns={7} /> : live.length ? (
+              <Table showScrollbar className="min-w-[900px]">
+                <TableHeader className="[&_th]:!border-orange-200 [&_th]:!bg-orange-50 [&_th]:!font-bold [&_th]:!text-orange-950"><TableRow className="hover:bg-orange-50"><TableHead className="pl-5">Student</TableHead><TableHead>Course</TableHead><TableHead>Fee</TableHead><TableHead>Paid</TableHead><TableHead>Balance</TableHead><TableHead>Payment status</TableHead><TableHead className="pr-5 text-right">Actions</TableHead></TableRow></TableHeader>
                 <TableBody>
-                  {listPaged.rows.map((item) => (
+                  {live.map((item) => (
                     <TableRow key={item.id}>
                       <TableCell className="pl-5"><p className="font-semibold text-stone-900">{item.student.fullName}</p><p className="text-xs text-stone-500">{item.enrollmentId}</p></TableCell>
                       <TableCell>{titleCase(item.course.name)}</TableCell>
@@ -159,14 +328,14 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
                   ))}
                 </TableBody>
               </Table>
-            ) : <p className="px-6 py-14 text-center text-sm text-stone-500">{live.length ? "No admissions match your filters." : "No admissions yet. Payments appear here once a student is admitted."}</p>}
-            {listPaged.controls}
+            ) : <p className="px-6 py-14 text-center text-sm text-stone-500">{total ? "No payments match your filters." : "No students match your search or status."}</p>}
+            <PaginationBar from={total ? (page - 1) * 15 + 1 : 0} to={Math.min(total, page * 15)} total={total} page={page} pages={Math.max(1, Math.ceil(total / 15))} onPage={(next) => { setLoading(true); setPage(next); }} />
           </section>
         </>
       ) : (
         <>
           <PageHeader title={current ? current.student.fullName : title}>{canManage && ledger && <Button type="button" onClick={() => openRecord(selected)} className="h-11 gap-2 px-5"><Plus size={16} aria-hidden="true" />Record transaction</Button>}</PageHeader>
-          <button type="button" onClick={back} className="-mt-3 mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#c2410c] hover:underline"><ArrowLeft size={15} aria-hidden="true" />All payments{current ? <span className="font-normal text-stone-500"> · {current.enrollmentId} · {titleCase(current.course.name)}</span> : null}</button>
+          <button type="button" onClick={back} className="-mt-3 mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-[#c2410c] hover:underline"><ArrowLeft size={15} aria-hidden="true" />Back to batch{current ? <span className="font-normal text-stone-500"> · {current.enrollmentId} · {titleCase(current.course.name)}</span> : null}</button>
           {!ledger ? <CardsSkeleton count={4} /> : (
             <div className="space-y-6">
               <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -187,7 +356,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
                           <TableCell className="font-semibold">{(item.type === "refund" || (item.type === "correction" && ledger.payments.find((entry) => entry.id === item.correctsPayment)?.type === "payment")) ? "−" : "+"}{money(item.amountPaise)}</TableCell>
                           <TableCell className="capitalize">{item.method.replaceAll("_", " ")}</TableCell>
                           <TableCell>{item.referenceNumber || "—"}</TableCell>
-                          <TableCell className="pr-5"><div className="flex justify-end gap-2">{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => receipt(item)}>Receipt</Button>}{canManage && item.type === "payment" && <Button type="button" variant="outline" disabled={busy} onClick={() => resendReceipt(item)}>Email receipt</Button>}{canReverse(item) && <Button type="button" variant="outline" className="text-red-700" onClick={() => { setReversing(item); setError(""); setNotice(""); }}>Reverse</Button>}</div></TableCell>
+                          <TableCell className="pr-5"><div className="flex justify-end gap-2">{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => receipt(item)}>Receipt</Button>}{canManage && item.type !== "correction" && <Button asChild variant="outline"><a href={whatsappReceipt(item)} target="_blank" rel="noreferrer" aria-label={`Send receipt ${item.paymentId} on WhatsApp`}><WhatsAppIcon size={16} /> WhatsApp</a></Button>}{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => downloadPdf(item)}>Download PDF</Button>}{item.type !== "correction" && <Button type="button" variant="outline" onClick={() => sharePdf(item)}>Share PDF</Button>}{canReverse(item) && <Button type="button" variant="outline" className="text-red-700" onClick={() => { setReversing(item); setError(""); setNotice(""); }}>Reverse</Button>}</div></TableCell>
                         </TableRow>
                       ))}
                     </TableBody>

@@ -1,8 +1,8 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-function Table({ className, containerClassName, ...props }) {
-  return <div data-slot="table-container" className={cn("no-scrollbar relative min-h-0 w-full flex-1 overflow-auto", containerClassName)}><table data-slot="table" className={cn("w-full caption-bottom text-sm", className)} {...props} /></div>;
+function Table({ className, containerClassName, showScrollbar = false, ...props }) {
+  return <div data-slot="table-container" className={cn("relative min-h-0 w-full flex-1 overflow-auto", !showScrollbar && "no-scrollbar", containerClassName)}><table data-slot="table" className={cn("w-full caption-bottom text-sm", className)} {...props} /></div>;
 }
 function TableHeader({ className, ...props }) { return <thead data-slot="table-header" className={cn("bg-stone-100 [&_tr]:border-b", className)} {...props} />; }
 function TableBody({ className, ...props }) { return <tbody data-slot="table-body" className={cn("[&_tr:last-child]:border-0", className)} {...props} />; }

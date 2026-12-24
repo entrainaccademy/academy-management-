@@ -15,8 +15,12 @@ export const createAdmissionSchema = z.strictObject({
   existingStudentId: id.optional(), student: createStudentSchema.optional(), courseId: id, batchId: id,
   admissionDate: z.iso.datetime({ offset: true }), feeBeforeDiscountPaise: z.number().int().nonnegative().safe(),
   approvedDiscountPaise: z.number().int().nonnegative().safe().default(0), accommodation: z.boolean().default(false), notes: optional(2000),
+  advancePaymentPaise: z.number().int().nonnegative().safe().default(0),
+  advancePaymentMethod: z.enum(["cash", "upi", "bank_transfer", "card", "other"]).optional(),
   idempotencyKey: z.uuid(),
-}).refine((value) => !!value.existingStudentId !== !!value.student && value.approvedDiscountPaise <= value.feeBeforeDiscountPaise);
+}).refine((value) => !!value.existingStudentId !== !!value.student && value.approvedDiscountPaise <= value.feeBeforeDiscountPaise)
+  .refine((value) => value.advancePaymentPaise <= value.feeBeforeDiscountPaise - value.approvedDiscountPaise, { message: "Advance payment cannot exceed the final fee", path: ["advancePaymentPaise"] })
+  .refine((value) => !value.advancePaymentPaise || !!value.advancePaymentMethod, { message: "Select an advance payment method", path: ["advancePaymentMethod"] });
 
 export const updateAdmissionSchema = z.strictObject({
   batchId: id.optional(), status: z.enum(["confirmed", "ongoing", "completed", "cancelled"]).optional(), notes: optional(2000), accommodation: z.boolean().optional(), feeBeforeDiscountPaise: z.number().int().nonnegative().safe().optional(), approvedDiscountPaise: z.number().int().nonnegative().safe().optional(),

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { formatDate } from "@/utils/format";
 import { Notify, useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/layout/page-header";
@@ -43,6 +44,7 @@ export function AcademicManagement({ title, kind, canManage }) {
   }, [kind, isCourse]);
   useEffect(() => { let active = true; Promise.all([apiRequest(`/v1/${kind}`), isCourse ? Promise.resolve(null) : apiRequest("/v1/courses")]).then(([list, courseList]) => { if (!active) return; setItems(list.items); if (courseList) setCourses(courseList.items); }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoading(false); }); return () => { active = false; }; }, [kind, isCourse]);
 
+  useAutoRefresh(refresh);
   const courseById = (id) => courses.find((course) => course.id === id);
   function batchName() {
     const course = courseById(draft.course);

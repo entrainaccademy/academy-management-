@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Badge } from "@/components/ui/badge";
 import { formatAnswer } from "@/utils/print-answers";
 
-const API_ORIGIN = new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api", typeof window === "undefined" ? "http://localhost:3000" : window.location.origin).origin;
+const API_ORIGIN = new URL(process.env.NEXT_PUBLIC_API_URL || "/api", typeof window === "undefined" ? "http://localhost:3000" : window.location.origin).origin;
 
 /** Two places a registration can be happening: on an academy device, or on the student's own phone via a link. */
 export function LiveMonitor({ title = "Live sessions" }) {

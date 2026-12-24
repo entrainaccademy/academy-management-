@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
+import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { Notify, useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ export function StudentManagement({ title = "Students", canManage, canAdmit }) {
     apiRequest("/v1/students").then((data) => { if (active) setItems(data.items); }).catch((failure) => { if (active) setError(failure.message); }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+  useAutoRefresh(() => load(query));
   const filters = useListFilters();
   const visible = items.filter((item) => passesFilters(filters, { date: item.createdAt }));
   const { rows, controls } = usePaged(visible, 15, filters.key);
