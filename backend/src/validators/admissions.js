@@ -23,5 +23,5 @@ export const createAdmissionSchema = z.strictObject({
   .refine((value) => !value.advancePaymentPaise || !!value.advancePaymentMethod, { message: "Select an advance payment method", path: ["advancePaymentMethod"] });
 
 export const updateAdmissionSchema = z.strictObject({
-  batchId: id.optional(), status: z.enum(["confirmed", "ongoing", "completed", "cancelled"]).optional(), notes: optional(2000), accommodation: z.boolean().optional(), feeBeforeDiscountPaise: z.number().int().nonnegative().safe().optional(), approvedDiscountPaise: z.number().int().nonnegative().safe().optional(),
+  batchId: id.optional(), admissionDate: z.iso.datetime({ offset: true }).optional(), status: z.enum(["confirmed", "ongoing", "completed", "cancelled"]).optional(), notes: optional(2000), accommodation: z.boolean().optional(), feeBeforeDiscountPaise: z.number().int().nonnegative().safe().optional(), approvedDiscountPaise: z.number().int().nonnegative().safe().optional(),
 }).refine((value) => Object.keys(value).length > 0);

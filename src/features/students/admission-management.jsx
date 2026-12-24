@@ -28,6 +28,7 @@ const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN", { minimumF
 const statusVariant = { confirmed: "info", ongoing: "progress", completed: "success", cancelled: "danger" };
 function toPaise(value) { if (!/^\d+(?:\.\d{1,2})?$/.test(String(value))) throw new Error("Enter a valid rupee amount with at most two decimal places."); return Math.round(Number(value) * 100); }
 function todayLocal() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
+function toLocalDateInput(isoString) { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(isoString)); }
 /** Converts a discount percentage (of the given fee) into the paise amount the API stores. */
 function discountPaiseFromPercent(feeRupees, percent) {
   if (!/^\d+(?:\.\d{1,2})?$/.test(String(percent))) throw new Error("Enter a discount percentage with at most two decimal places.");
@@ -61,6 +62,10 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   const [editStay, setEditStay] = useState("no");
   const [editFee, setEditFee] = useState("");
   const [editDiscount, setEditDiscount] = useState("0");
+  const [editBatch, setEditBatch] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editAdvancePayment, setEditAdvancePayment] = useState(null);
+  const [editAdvanceMethod, setEditAdvanceMethod] = useState("cash");
   const [feeOverride, setFeeOverride] = useState(null);
   const [discount, setDiscount] = useState("0");
   const [advancePayment, setAdvancePayment] = useState("0");
@@ -195,13 +200,23 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   const chooseStay = (value) => { setStay(value); setFeeOverride(null); };
   const openNew = () => { setStudentMode("existing"); setPrefillStudent(""); setSelectedStudentId(""); setStudentQuery(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
   const addAnother = (item) => { setStudentMode("existing"); setPrefillStudent(item.student.id); setSelectedStudentId(item.student.id); setStudentQuery(""); setStudents((current) => (current.some((entry) => entry.id === item.student.id) ? current : [{ id: item.student.id, fullName: item.student.fullName, primaryPhone: item.student.primaryPhone, studentId: item.student.studentId }, ...current])); setSelectedCourse(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
-  const openEdit = (item) => { setEditingAdmission(item); setEditStay(item.accommodation ? "yes" : "no"); setEditFee((item.feeBeforeDiscountPaise / 100).toFixed(2)); setEditDiscount(item.feeBeforeDiscountPaise > 0 ? ((item.approvedDiscountPaise / item.feeBeforeDiscountPaise) * 100).toFixed(2) : "0"); };
+  const openEdit = async (item) => {
+    setEditingAdmission(item); setEditStay(item.accommodation ? "yes" : "no"); setEditFee((item.feeBeforeDiscountPaise / 100).toFixed(2)); setEditDiscount(item.feeBeforeDiscountPaise > 0 ? ((item.approvedDiscountPaise / item.feeBeforeDiscountPaise) * 100).toFixed(2) : "0"); setEditBatch(item.batch.id); setEditDate(toLocalDateInput(item.admissionDate));
+    setEditAdvancePayment(null);
+    try { const data = await apiRequest(`/v1/payments/ledger/${item.id}`); const advance = data.payments.find((entry) => entry.type === "payment" && entry.notes === "Advance payment at admission"); if (advance) { setEditAdvancePayment(advance); setEditAdvanceMethod(advance.method); } } catch { /* advance payment method stays hidden */ }
+  };
   const currentCourseFee = (item, stayValue) => { const course = courses.find((entry) => entry.id === item.course.id); if (!course) return null; const paise = stayValue === "yes" && course.stayFeePaise != null ? course.stayFeePaise : course.standardFeePaise; return (paise / 100).toFixed(2); };
+  const editableBatches = (item) => batches.filter((batch) => batch.course.id === item.course.id && (batch.id === item.batch.id || (["upcoming", "ongoing"].includes(batch.status) && batch.availableCapacity > 0)));
+  const editFeePaise = Math.round(Number(editFee || 0) * 100);
+  const editDiscountPaise = Math.min(editFeePaise, Math.round((editFeePaise * Math.min(100, Math.max(0, Number(editDiscount || 0)))) / 100));
+  const editFinalFeePaise = Math.max(0, editFeePaise - editDiscountPaise);
+  const editRemainingPaise = Math.max(0, editFinalFeePaise - (editingAdmission?.paidPaise || 0));
   async function saveEdit(event) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     const values = new FormData(event.currentTarget);
     try {
-      await apiRequest(`/v1/admissions/${editingAdmission.id}`, { method: "PATCH", body: JSON.stringify({ accommodation: editStay === "yes", feeBeforeDiscountPaise: toPaise(editFee), approvedDiscountPaise: discountPaiseFromPercent(editFee, editDiscount), notes: values.get("notes") }) });
+      await apiRequest(`/v1/admissions/${editingAdmission.id}`, { method: "PATCH", body: JSON.stringify({ batchId: editBatch, admissionDate: new Date(`${editDate}T12:00:00+05:30`).toISOString(), accommodation: editStay === "yes", feeBeforeDiscountPaise: toPaise(editFee), approvedDiscountPaise: discountPaiseFromPercent(editFee, editDiscount), notes: values.get("notes") }) });
+      if (editAdvancePayment && editAdvanceMethod !== editAdvancePayment.method) await apiRequest(`/v1/payments/${editAdvancePayment.id}`, { method: "PATCH", body: JSON.stringify({ method: editAdvanceMethod, reason: "Updated from the admission edit form." }) });
       await refresh(); setEditingAdmission(null); setNotice("Admission updated.");
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
@@ -258,10 +273,15 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
         {controls}
       </section>
 
-      <FormDialog open={!!editingAdmission && canManage} onOpenChange={(open) => { if (!open) setEditingAdmission(null); }} title="Edit admission" description={editingAdmission ? `${editingAdmission.student.fullName} · ${editingAdmission.course.name} · ${editingAdmission.enrollmentId}` : ""} onSubmit={saveEdit} busy={busy} submitLabel="Save changes" formKey={editingAdmission?.id || "edit"}>
+      <FormDialog open={!!editingAdmission && canManage} onOpenChange={(open) => { if (!open) setEditingAdmission(null); }} title="Edit admission" description={editingAdmission ? `${editingAdmission.student.fullName} · ${editingAdmission.enrollmentId}` : ""} onSubmit={saveEdit} busy={busy} submitLabel="Save changes" formKey={editingAdmission?.id || "edit"}>
+        <Field label="Course" hint="The course cannot be changed on an existing admission."><Input disabled value={editingAdmission ? titleCase(editingAdmission.course.name) : ""} /></Field>
+        <Field label="Batch" hint="Only batches for the same course are offered."><Select value={editBatch} onChange={(event) => setEditBatch(event.target.value)}>{editingAdmission && editableBatches(editingAdmission).map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</Select></Field>
+        <Field label="Admission date"><Input type="date" required value={editDate} onChange={(event) => setEditDate(event.target.value)} /></Field>
         <Field label="Accommodation (stay)"><Select value={editStay} onChange={(event) => { setEditStay(event.target.value); const fee = editingAdmission ? currentCourseFee(editingAdmission, event.target.value) : null; if (fee) setEditFee(fee); }}><option value="no">Not needed</option><option value="yes">Needs stay</option></Select></Field>
-        <Field label="Fee before discount (₹)" hint={editingAdmission && currentCourseFee(editingAdmission, editStay) ? `Current course fee: ₹${currentCourseFee(editingAdmission, editStay)}` : ""}><div className="flex gap-2"><Input type="number" min="0" step="0.01" required value={editFee} onChange={(event) => setEditFee(event.target.value)} />{editingAdmission && currentCourseFee(editingAdmission, editStay) && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={() => setEditFee(currentCourseFee(editingAdmission, editStay))}>Use course fee</Button>}</div></Field>
-        <Field label="Approved discount (%)" hint={editFee ? `≈ ₹${((Number(editFee || 0) * Math.min(100, Math.max(0, Number(editDiscount || 0)))) / 100).toFixed(2)}` : ""}><Input type="number" min="0" max="100" step="0.01" required value={editDiscount} onChange={(event) => setEditDiscount(event.target.value)} /></Field>
+        <Field label="Agreed fee before discount (₹)" hint={editingAdmission && currentCourseFee(editingAdmission, editStay) ? `Current course fee: ₹${currentCourseFee(editingAdmission, editStay)}` : ""}><div className="flex gap-2"><Input type="number" min="0" step="0.01" required value={editFee} onChange={(event) => setEditFee(event.target.value)} />{editingAdmission && currentCourseFee(editingAdmission, editStay) && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={() => setEditFee(currentCourseFee(editingAdmission, editStay))}>Use course fee</Button>}</div></Field>
+        <Field label="Approved discount (%)" hint={editDiscountPaise ? `≈ ${rupees(editDiscountPaise)}` : ""}><Input type="number" min="0" max="100" step="0.01" required value={editDiscount} onChange={(event) => setEditDiscount(event.target.value)} /></Field>
+        {editAdvancePayment && <Field label="Advance payment method" hint={`${rupees(editAdvancePayment.amountPaise)} paid at admission. Only the method can be changed here — edit the amount from Payments.`}><Select value={editAdvanceMethod} onChange={(event) => setEditAdvanceMethod(event.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></Select></Field>}
+        <div className="rounded-lg bg-stone-50 p-3 text-sm sm:col-span-2"><div className="flex justify-between"><span>Discount</span><strong>{rupees(editDiscountPaise)}</strong></div><div className="mt-1 flex justify-between"><span>Final fee</span><strong>{rupees(editFinalFeePaise)}</strong></div><div className="mt-1 flex justify-between"><span>Remaining balance</span><strong>{rupees(editRemainingPaise)}</strong></div></div>
         <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={3} defaultValue={editingAdmission?.notes || ""} /></Field>
       </FormDialog>
 
