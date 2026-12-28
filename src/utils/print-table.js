@@ -10,7 +10,7 @@ export function openReportWindow() { return window.open("", "_blank", "width=100
  * triggers the browser's print dialog so the user can save it as a PDF. columns: [[header, (row) => value]].
  * totals: one entry per column ("sum" or null) to add a bold totals row summing the numeric columns.
  */
-export function renderTableReport(win, { title, subtitle, academyName, columns, rows, totals }) {
+export function renderTableReport(win, { title, subtitle, academyName, columns, rows, totals, summary }) {
   const dataRows = rows.map((row) => columns.map(([, pick]) => pick(row)));
   const totalsRow = totals ? columns.map((_, index) => (index === 0 ? "TOTAL" : totals[index] !== "sum" ? "" : dataRows.reduce((sum, row) => sum + (Number(row[index]) || 0), 0))) : null;
   win.document.open();
@@ -25,6 +25,11 @@ export function renderTableReport(win, { title, subtitle, academyName, columns, 
     tr:nth-child(even) td{background:#fafaf9}
     tfoot td{font-weight:700;background:#fde9e3;border-top:2px solid #c2410c}
     .footer{margin-top:16px;color:#a8a29e;font-size:10px;text-align:right}
+    .summary{margin-top:22px;width:320px;border-collapse:collapse}
+    .summary th{background:#a9d18e;color:#1c1917}
+    .summary td{padding:7px 10px}
+    .summary td:first-child{font-weight:600}
+    .summary td:last-child{text-align:right;font-weight:700;background:#fff2cc}
   </style></head><body>
   <div class="head">${logoHtml(50)}<div><h1>${escapeHtml(title)}</h1>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ""}</div><div style="text-align:right"><p>${escapeHtml(academyName || "")}</p><p>Generated ${escapeHtml(new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }))}</p></div></div>
   <table><thead><tr>${columns.map(([header]) => `<th>${escapeHtml(header)}</th>`).join("")}</tr></thead>
@@ -32,6 +37,7 @@ export function renderTableReport(win, { title, subtitle, academyName, columns, 
   ${totalsRow ? `<tfoot><tr>${totalsRow.map((value) => `<td>${escapeHtml(value)}</td>`).join("")}</tr></tfoot>` : ""}
   </table>
   <p class="footer">${rows.length} record${rows.length === 1 ? "" : "s"}</p>
+  ${summary?.length ? `<table class="summary"><thead><tr><th colspan="2">Summary</th></tr></thead><tbody>${summary.map(([label, value]) => `<tr><td>${escapeHtml(label)}</td><td>${escapeHtml(value)}</td></tr>`).join("")}</tbody></table>` : ""}
   <script>window.onload=function(){window.focus();window.print();}<\/script></body></html>`);
   win.document.close();
 }

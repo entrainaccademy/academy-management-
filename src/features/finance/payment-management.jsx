@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { FormDialog } from "@/components/ui/form-dialog";
+import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PaginationBar, usePaged } from "@/components/ui/pagination";
 import { newUuid } from "@/utils/uuid";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -163,6 +164,10 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const [splitPayment, setSplitPayment] = useState(false);
   const [paymentSplits, setPaymentSplits] = useState([{ method: "cash", amount: "" }, { method: "upi", amount: "" }]);
   const [recordAmount, setRecordAmount] = useState("");
+  const [dailyOpen, setDailyOpen] = useState(false);
+  const [dailyDate, setDailyDate] = useState("");
+  const [dailyLoading, setDailyLoading] = useState(false);
+  const [dailyData, setDailyData] = useState(null);
 
   const listUrl = useCallback(() => {
     const params = new URLSearchParams({ batchId: selectedBatch.id, page: String(page), active: "true" });
@@ -220,6 +225,34 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const removePaymentSplitRow = (index) => setPaymentSplits((current) => current.filter((_, i) => i !== index));
   const updatePaymentSplitRow = (index, changes) => setPaymentSplits((current) => current.map((row, i) => (i === index ? { ...row, ...changes } : row)));
   const paymentSplitTotalPaise = paymentSplits.reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0);
+  const dailyColumns = [
+    ["Payment ID", (r) => r.paymentId],
+    ["Time", (r) => new Date(r.paymentDate).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" })],
+    ["Student", (r) => r.student?.fullName || ""],
+    ["Admission ID", (r) => r.enrollment?.enrollmentId || ""],
+    ["Course", (r) => titleCase(r.enrollment?.courseName || "")],
+    ["Type", (r) => (r.type === "refund" ? "Refund" : "Payment")],
+    ["Amount (INR)", (r) => Number((r.amountPaise / 100).toFixed(2)) * (r.type === "refund" ? -1 : 1)],
+    ["Method", (r) => methodLabel(r.method)],
+    ["Reference", (r) => r.referenceNumber || ""],
+  ];
+  const dailyTotals = [null, null, null, null, null, null, "sum", null, null];
+  async function loadDaily(date) {
+    setDailyLoading(true); setError("");
+    try { setDailyData(await apiRequest(`/v1/payments/daily?date=${date}`)); } catch (failure) { setError(failure.message); } finally { setDailyLoading(false); }
+  }
+  const openDaily = () => { setDailyOpen(true); setDailyData(null); setDailyDate(today); loadDaily(today); };
+  const dailySummary = () => {
+    if (!dailyData) return [];
+    const methods = Object.entries(dailyData.totalsByMethod).map(([method, paise]) => [methodLabel(method), money(paise)]);
+    return [...methods, ["Net total", money(dailyData.netTotalPaise)]];
+  };
+  function exportDailyExcel() { exportXlsx(`payments-daily-${dailyData.date}`, dailyColumns, dailyData.items, { totals: dailyTotals, summary: dailySummary() }); }
+  function printDailyReport() {
+    const win = openReportWindow();
+    if (!win) { setError("Allow pop-ups for this site to print reports."); return; }
+    renderTableReport(win, { title: "Daily payments report", subtitle: formatDate(dailyData.date), academyName: profile?.academyName || ACADEMY_NAME, columns: dailyColumns, rows: dailyData.items, totals: dailyTotals, summary: dailySummary() });
+  }
   const open = (id) => { setLedger(null); setSelected(id); setNotice(""); };
   const back = () => { setSelected(""); setLedger(null); setNotice(""); };
   const openEditPayment = (item) => { setEditing(item); setEditReason(""); setEditKey(newUuid()); setError(""); setNotice(""); };
@@ -311,7 +344,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
 
       {!selectedBatch ? (
         <>
-          <PageHeader title={title} />
+          <PageHeader title={title}><Button type="button" variant="outline" onClick={openDaily}>Daily payments report</Button></PageHeader>
           <section className="flex h-[calc(100dvh-12rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-orange-200 bg-orange-50 px-5 py-4"><div><h2 className="text-lg font-bold text-orange-950">Batches</h2><p className="text-xs text-orange-900/70">Choose a batch to view its payments and balances.</p></div><Input value={batchQuery} onChange={(event) => setBatchQuery(event.target.value)} placeholder="Search batch or course" aria-label="Search batches" className="h-10 w-full max-w-xs bg-white" /></div>
             {loading ? <TableSkeleton columns={5} /> : batchRows.length ? <Table showScrollbar className="min-w-[700px]"><TableHeader className="[&_th]:!border-orange-200 [&_th]:!bg-orange-50 [&_th]:!font-bold [&_th]:!text-orange-950"><TableRow className="hover:bg-orange-50"><TableHead className="pl-5">Batch</TableHead><TableHead>Course</TableHead><TableHead>Start date</TableHead><TableHead>Students</TableHead><TableHead className="pr-5 text-right">Action</TableHead></TableRow></TableHeader><TableBody>{batchRows.map((batch) => <TableRow key={batch.id} role="button" tabIndex={0} aria-label={`View payments in ${batch.name}`} onClick={() => selectBatch(batch)} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); selectBatch(batch); } }} className="cursor-pointer border-b-2 !border-stone-200 even:bg-stone-50/60 hover:!bg-orange-50 focus-visible:bg-orange-50 focus-visible:outline-2 focus-visible:outline-primary"><TableCell className="pl-5 font-semibold text-stone-900">{batch.name}</TableCell><TableCell>{titleCase(batch.courseName)}</TableCell><TableCell>{formatDate(batch.startDate)}</TableCell><TableCell>{batch.total}</TableCell><TableCell className="pr-5 text-right font-semibold text-primary">View students →</TableCell></TableRow>)}</TableBody></Table> : <p className="px-5 py-12 text-center text-sm text-stone-500">{batchQuery ? "No batches match your search." : "No admitted batches yet."}</p>}
@@ -439,6 +472,35 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
         <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={2} defaultValue={editing?.notes || ""} /></Field>
         <Field label="Reason for this edit (at least 5 characters)" className="sm:col-span-2"><Textarea rows={2} minLength={5} maxLength={2000} required value={editReason} onChange={(event) => setEditReason(event.target.value)} /></Field>
       </FormDialog>
+
+      <Dialog open={dailyOpen} onOpenChange={setDailyOpen}>
+        <DialogContent className="max-w-4xl">
+          <DialogHeader><DialogTitle>Daily payments report</DialogTitle><DialogDescription>Only payments and refunds recorded on the chosen day, across every batch.</DialogDescription></DialogHeader>
+          <DialogBody className="flex min-h-0 flex-1 flex-col gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <Field label="Date" className="w-48"><Input type="date" value={dailyDate} onChange={(event) => { setDailyDate(event.target.value); loadDaily(event.target.value); }} /></Field>
+              <div className="ml-auto flex gap-2 pt-6">
+                <Button type="button" variant="outline" disabled={!dailyData?.items.length} onClick={exportDailyExcel}>Export Excel</Button>
+                <Button type="button" variant="outline" disabled={!dailyData?.items.length} onClick={printDailyReport}>Export PDF</Button>
+              </div>
+            </div>
+            {dailyLoading ? <TableSkeleton columns={9} /> : dailyData?.items.length ? (
+              <>
+                <div className="max-h-[50vh] overflow-auto rounded-lg border border-stone-200">
+                  <Table className="min-w-[760px]">
+                    <TableHeader><TableRow className="hover:bg-stone-50">{dailyColumns.map(([header]) => <TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader>
+                    <TableBody>{dailyData.items.map((item) => <TableRow key={item.id}>{dailyColumns.map(([header, pick]) => <TableCell key={header}>{pick(item)}</TableCell>)}</TableRow>)}</TableBody>
+                  </Table>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  {dailySummary().map(([label, value]) => <div key={label} className="rounded-lg border border-stone-200 bg-stone-50 p-3"><p className="text-xs text-stone-500">{label}</p><p className="mt-1 font-semibold text-stone-900">{value}</p></div>)}
+                </div>
+              </>
+            ) : <p className="px-6 py-14 text-center text-sm text-stone-500">No payments or refunds recorded on this date.</p>}
+          </DialogBody>
+          <DialogFooter><Button type="button" className="h-11 px-6" onClick={() => setDailyOpen(false)}>Close</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
