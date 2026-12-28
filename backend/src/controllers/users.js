@@ -22,6 +22,11 @@ export async function listUsers(req, res) {
   res.json({ data: { items: users.map((user) => ({ ...publicUser(user), isActive: user.isActive, createdAt: user.createdAt })), page, limit, total }, error: null });
 }
 
+export async function listStaffDirectory(req, res) {
+  const users = await User.find({ isActive: true }).select("fullName").sort({ fullName: 1 }).lean();
+  res.json({ data: { items: users.map((user) => ({ id: String(user._id), fullName: user.fullName })) }, error: null });
+}
+
 export async function createUser(req, res) {
   const { fullName, email, initialPassword, roles: roleIds } = req.validatedBody;
   const passwordHash = await hashPassword(initialPassword);

@@ -4,7 +4,7 @@ import { TableSkeleton } from "@/components/ui/skeleton";
 import { ExportButton, FilterFields, courseOptions, passesFilters, useListFilters } from "@/components/ui/list-filters";
 import { PhoneInput } from "@/components/ui/phone-input";
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Search } from "lucide-react";
+import { Clock, Plus, Search } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { formatDate, batchTitle, titleCase } from "@/utils/format";
@@ -25,7 +25,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { RowMenu } from "@/components/ui/row-menu";
 
 const rupees = (paise) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const statusVariant = { confirmed: "info", ongoing: "progress", completed: "success", cancelled: "danger" };
+const statusVariant = { confirmed: "info", ongoing: "progress", postponed: "warning", completed: "success", cancelled: "danger" };
 function toPaise(value) { if (!/^\d+(?:\.\d{1,2})?$/.test(String(value))) throw new Error("Enter a valid rupee amount with at most two decimal places."); return Math.round(Number(value) * 100); }
 function todayLocal() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
 function toLocalDateInput(isoString) { return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(isoString)); }
@@ -42,6 +42,9 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   const [items, setItems] = useState([]);
   const [courses, setCourses] = useState([]);
   const [batches, setBatches] = useState([]);
+  const [staff, setStaff] = useState([]);
+  const [salesperson, setSalesperson] = useState("");
+  const [editSalesperson, setEditSalesperson] = useState("");
   const [students, setStudents] = useState([]);
   const [studentQuery, setStudentQuery] = useState("");
   const [studentMode, setStudentMode] = useState("existing");
@@ -73,9 +76,13 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   const [feeOverride, setFeeOverride] = useState(null);
   const [discount, setDiscount] = useState("0");
   const [advancePayment, setAdvancePayment] = useState("0");
+  const [splitAdvance, setSplitAdvance] = useState(false);
+  const [advanceSplits, setAdvanceSplits] = useState([{ method: "cash", amount: "" }, { method: "upi", amount: "" }]);
   const [statusFilter, setStatusFilter] = useState("");
   const filters = useListFilters();
   const [viewing, setViewing] = useState(null);
+  const [postponing, setPostponing] = useState(null);
+  const [postponeResumeDate, setPostponeResumeDate] = useState("");
 
   const nextInterest = enquiry?.interests.find((entry) => !enquiry.convertedCourses.includes(entry.course.id)) || null;
 
@@ -109,13 +116,14 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   useAutoRefresh(refresh);
   useEffect(() => {
     let active = true;
-    Promise.all([apiRequest("/v1/admissions"), apiRequest("/v1/courses?status=active"), apiRequest("/v1/batches"), apiRequest("/v1/students")])
-      .then(([admissions, courseData, batchData, studentData]) => { if (!active) return; setItems(admissions.items); setCourses(courseData.items); setBatches(batchData.items); setStudents(studentData.items); })
+    Promise.all([apiRequest("/v1/admissions"), apiRequest("/v1/courses?status=active"), apiRequest("/v1/batches"), apiRequest("/v1/students"), apiRequest("/v1/users/directory").catch(() => ({ items: [] }))])
+      .then(([admissions, courseData, batchData, studentData, staffData]) => { if (!active) return; setItems(admissions.items); setCourses(courseData.items); setBatches(batchData.items); setStudents(studentData.items); setStaff(staffData.items); })
       .catch((failure) => { if (active) setError(failure.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
 
+  const postponedCount = items.filter((item) => item.status === "postponed").length;
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
     return items.filter((item) => passesFilters(filters, { courseIds: item.course.id, date: item.admissionDate }) && (!statusFilter || item.status === statusFilter) && (!needle || [item.student.fullName, item.student.studentId, item.student.primaryPhone, item.enrollmentId, item.course.name, item.batch.name].some((value) => String(value || "").toLowerCase().includes(needle))));
@@ -138,18 +146,23 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     const values = new FormData(event.currentTarget);
     try {
+      const filledSplits = advanceSplits.filter((row) => Number(row.amount) > 0).map((row) => ({ amountPaise: toPaise(row.amount), method: row.method }));
+      const useSplits = toPaise(advancePayment) > 0 && splitAdvance && filledSplits.length >= 2;
+      if (toPaise(advancePayment) > 0 && splitAdvance && splitTotalPaise !== toPaise(advancePayment)) throw new Error("The split amounts must add up to the advance payment.");
       const payload = {
         courseId: values.get("course"), batchId: values.get("batch"),
         admissionDate: new Date(`${values.get("admissionDate")}T12:00:00+05:30`).toISOString(),
         feeBeforeDiscountPaise: toPaise(feeValue), approvedDiscountPaise: discountPaiseFromPercent(feeValue, discount),
         advancePaymentPaise: toPaise(advancePayment),
-        ...(toPaise(advancePayment) > 0 ? { advancePaymentMethod: values.get("advancePaymentMethod") } : {}),
+        ...(useSplits ? { advancePaymentSplits: filledSplits } : {}),
+        ...(toPaise(advancePayment) > 0 && !useSplits ? { advancePaymentMethod: splitAdvance ? filledSplits[0]?.method || "cash" : values.get("advancePaymentMethod") } : {}),
         accommodation: stay === "yes", notes: values.get("notes"), idempotencyKey: requestKey,
+        ...(salesperson ? { salespersonId: salesperson } : {}),
       };
       if (studentMode === "existing") payload.existingStudentId = values.get("studentId");
       else payload.student = { fullName: values.get("fullName"), primaryPhone: values.get("primaryPhone"), alternativePhone: values.get("alternativePhone") || undefined, email: values.get("email") || "", ...(values.get("place") ? { address: String(values.get("place")) } : {}) };
       const data = await apiRequest("/v1/admissions", { method: "POST", body: JSON.stringify(payload) });
-      await refresh(); setDialogOpen(false); setRequestKey(newUuid()); setAdvancePayment("0"); setDiscount("0");
+      await refresh(); setDialogOpen(false); setRequestKey(newUuid()); setAdvancePayment("0"); setDiscount("0"); setSplitAdvance(false); setAdvanceSplits([{ method: "cash", amount: "" }, { method: "upi", amount: "" }]);
       setNotice(data.repeated ? "This admission was already saved." : `Admission ${data.admission.enrollmentId} created.`);
       if (enquiry) {
         try {
@@ -193,6 +206,19 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
     setBusy(true); setError("");
     try { await apiRequest(`/v1/admissions/${item.id}`, { method: "PATCH", body: JSON.stringify({ status: "cancelled" }) }); await refresh(); setNotice("Admission cancelled."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
+  const openPostpone = (item) => { setPostponing(item); setPostponeResumeDate(item.resumeDate ? toLocalDateInput(item.resumeDate) : ""); };
+  async function submitPostpone(event) {
+    event.preventDefault(); setBusy(true); setError("");
+    try {
+      await apiRequest(`/v1/admissions/${postponing.id}`, { method: "PATCH", body: JSON.stringify({ status: "postponed", resumeDate: new Date(`${postponeResumeDate}T12:00:00+05:30`).toISOString() }) });
+      await refresh(); setPostponing(null); setNotice("Admission postponed. Their batch seat has been freed.");
+    } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
+  async function resume(item) {
+    if (!(await confirm({ title: "Resume admission?", message: `Mark ${item.enrollmentId} as active again? A batch seat must still be available.`, confirmLabel: "Resume admission" }))) return;
+    setBusy(true); setError("");
+    try { await apiRequest(`/v1/admissions/${item.id}`, { method: "PATCH", body: JSON.stringify({ status: item.statusBeforePostpone || "confirmed" }) }); await refresh(); setNotice("Admission resumed."); } catch (failure) { setError(failure.message); } finally { setBusy(false); }
+  }
 
   const feeFor = (courseId, stayValue) => { const course = courses.find((entry) => entry.id === courseId); if (!course) return ""; const paise = stayValue === "yes" && course.stayFeePaise != null ? course.stayFeePaise : course.standardFeePaise; return (paise / 100).toFixed(2); };
   const feeValue = feeOverride ?? feeFor(selectedCourse, stay);
@@ -202,10 +228,14 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   const remainingPaise = Math.max(0, finalFeePaise - Math.round(Number(advancePayment || 0) * 100));
   const chooseCourse = (courseId) => { setSelectedCourse(courseId); setFeeOverride(null); };
   const chooseStay = (value) => { setStay(value); setFeeOverride(null); };
-  const openNew = () => { setStudentMode("existing"); setPrefillStudent(""); setSelectedStudentId(""); setStudentQuery(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
-  const addAnother = (item) => { setStudentMode("existing"); setPrefillStudent(item.student.id); setSelectedStudentId(item.student.id); setStudentQuery(""); setStudents((current) => (current.some((entry) => entry.id === item.student.id) ? current : [{ id: item.student.id, fullName: item.student.fullName, primaryPhone: item.student.primaryPhone, studentId: item.student.studentId }, ...current])); setSelectedCourse(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setDialogOpen(true); };
+  const openNew = () => { setStudentMode("existing"); setPrefillStudent(""); setSelectedStudentId(""); setStudentQuery(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setSplitAdvance(false); setAdvanceSplits([{ method: "cash", amount: "" }, { method: "upi", amount: "" }]); setSalesperson(""); setDialogOpen(true); };
+  const addAnother = (item) => { setStudentMode("existing"); setPrefillStudent(item.student.id); setSelectedStudentId(item.student.id); setStudentQuery(""); setStudents((current) => (current.some((entry) => entry.id === item.student.id) ? current : [{ id: item.student.id, fullName: item.student.fullName, primaryPhone: item.student.primaryPhone, studentId: item.student.studentId }, ...current])); setSelectedCourse(""); setStay("no"); setFeeOverride(null); setDiscount("0"); setAdvancePayment("0"); setSplitAdvance(false); setAdvanceSplits([{ method: "cash", amount: "" }, { method: "upi", amount: "" }]); setSalesperson(item.salesperson?.id || ""); setDialogOpen(true); };
+  const addSplitRow = () => setAdvanceSplits((current) => (current.length >= 4 ? current : [...current, { method: "other", amount: "" }]));
+  const removeSplitRow = (index) => setAdvanceSplits((current) => current.filter((_, i) => i !== index));
+  const updateSplitRow = (index, changes) => setAdvanceSplits((current) => current.map((row, i) => (i === index ? { ...row, ...changes } : row)));
+  const splitTotalPaise = advanceSplits.reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0);
   const openEdit = async (item) => {
-    setEditingAdmission(item); setEditCourse(item.course.id); setEditStay(item.accommodation ? "yes" : "no"); setEditFee((item.feeBeforeDiscountPaise / 100).toFixed(2)); setEditDiscount(item.feeBeforeDiscountPaise > 0 ? ((item.approvedDiscountPaise / item.feeBeforeDiscountPaise) * 100).toFixed(2) : "0"); setEditBatch(item.batch.id); setEditDate(toLocalDateInput(item.admissionDate));
+    setEditingAdmission(item); setEditCourse(item.course.id); setEditStay(item.accommodation ? "yes" : "no"); setEditFee((item.feeBeforeDiscountPaise / 100).toFixed(2)); setEditDiscount(item.feeBeforeDiscountPaise > 0 ? ((item.approvedDiscountPaise / item.feeBeforeDiscountPaise) * 100).toFixed(2) : "0"); setEditBatch(item.batch.id); setEditDate(toLocalDateInput(item.admissionDate)); setEditSalesperson(item.salesperson?.id || "");
     setEditAdvancePayment(null); setEditStudent(null);
     try {
       const [ledgerData, studentResult] = await Promise.all([
@@ -228,7 +258,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     const values = new FormData(event.currentTarget);
     try {
-      await apiRequest(`/v1/admissions/${editingAdmission.id}`, { method: "PATCH", body: JSON.stringify({ courseId: editCourse, batchId: editBatch, admissionDate: new Date(`${editDate}T12:00:00+05:30`).toISOString(), accommodation: editStay === "yes", feeBeforeDiscountPaise: toPaise(editFee), approvedDiscountPaise: discountPaiseFromPercent(editFee, editDiscount), notes: values.get("notes") }) });
+      await apiRequest(`/v1/admissions/${editingAdmission.id}`, { method: "PATCH", body: JSON.stringify({ courseId: editCourse, batchId: editBatch, admissionDate: new Date(`${editDate}T12:00:00+05:30`).toISOString(), accommodation: editStay === "yes", feeBeforeDiscountPaise: toPaise(editFee), approvedDiscountPaise: discountPaiseFromPercent(editFee, editDiscount), salespersonId: editSalesperson, notes: values.get("notes") }) });
       if (editStudent) await apiRequest(`/v1/students/${editStudent.id}`, { method: "PATCH", body: JSON.stringify({ fullName: values.get("fullName"), primaryPhone: values.get("primaryPhone"), alternativePhone: values.get("alternativePhone") || undefined, email: values.get("email") || "", address: values.get("place") || "" }) });
       if (editAdvancePayment) {
         const advanceChanges = {};
@@ -250,7 +280,10 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
   return (
     <div>
       <Notify error={error} /><Notify notice={notice} />
-      <PageHeader title={title}>{canManage && <Button type="button" onClick={openNew} className="h-11 gap-2 px-5"><Plus size={16} aria-hidden="true" />New admission</Button>}</PageHeader>
+      <PageHeader title={title}>
+        {postponedCount > 0 && <Button type="button" variant="outline" className={`h-11 gap-2 px-5 border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 ${statusFilter === "postponed" ? "ring-2 ring-amber-400" : ""}`} onClick={() => setStatusFilter(statusFilter === "postponed" ? "" : "postponed")}><Clock size={16} aria-hidden="true" />Postponed ({postponedCount})</Button>}
+        {canManage && <Button type="button" onClick={openNew} className="h-11 gap-2 px-5"><Plus size={16} aria-hidden="true" />New admission</Button>}
+      </PageHeader>
 
       {enquiry && (
         <p role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -262,9 +295,9 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
       <section className="flex h-[calc(100dvh-14.5rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
         <div className="flex flex-wrap items-center gap-3 border-b border-stone-100 p-4">
           <div className="relative w-full max-w-xs"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search name, phone, ID or course…" aria-label="Search admissions" className="h-10 pl-9" /></div>
-          <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status" className="h-10 w-40"><option value="">All statuses</option><option value="confirmed">Confirmed</option><option value="ongoing">Ongoing</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></Select>
+          <Select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status" className="h-10 w-40"><option value="">All statuses</option><option value="confirmed">Confirmed</option><option value="ongoing">Ongoing</option><option value="postponed">Postponed</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></Select>
           <FilterFields filters={filters} courses={courseOptions(items, (item) => item.course)} label="Admitted" onClear={() => { setSearch(""); setStatusFilter(""); }} />
-          <ExportButton filename="admissions" rows={filtered} columns={[["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Batch", (r) => r.batch.name], ["Admitted", (r) => formatDate(r.admissionDate)], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Stay", (r) => (r.accommodation ? "Yes" : "No")], ["Status", (r) => r.status]]} />
+          <ExportButton filename="admissions" rows={filtered} columns={[["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Batch", (r) => r.batch.name], ["Admitted", (r) => formatDate(r.admissionDate)], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Stay", (r) => (r.accommodation ? "Yes" : "No")], ["Status", (r) => r.status], ["Salesperson", (r) => r.salesperson?.fullName || ""]]} />
         </div>
         {loading ? <TableSkeleton columns={7} /> : rows.length ? (
           <Table className="min-w-[900px]">
@@ -282,6 +315,8 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
                     { label: "Resend email", onClick: () => resendEmail(item), hidden: !canManage || item.status === "cancelled", disabled: busy },
                     { label: "Add course", onClick: () => addAnother(item), hidden: !canManage || item.status === "cancelled" },
                     { label: "Mark completed", onClick: () => complete(item), hidden: !canManage || !["confirmed", "ongoing"].includes(item.status), disabled: busy },
+                    { label: "Postpone admission", onClick: () => openPostpone(item), hidden: !canManage || !["confirmed", "ongoing"].includes(item.status), disabled: busy },
+                    { label: "Resume admission", onClick: () => resume(item), hidden: !canManage || item.status !== "postponed", disabled: busy },
                     { label: "Cancel admission", onClick: () => cancel(item), hidden: !canManage || item.status === "cancelled", disabled: busy, danger: true },
                     { label: "Delete", onClick: () => remove(item), hidden: !canManage, disabled: busy, danger: true },
                   ]} /></div></TableCell>
@@ -303,12 +338,18 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
         <Field label="Batch"><Select key={editCourse} value={editBatch} onChange={(event) => setEditBatch(event.target.value)}><option value="">Select batch</option>{editableBatchesFor(editCourse, editingAdmission?.course.id === editCourse ? editingAdmission.batch.id : "").map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</Select></Field>
         <Field label="Admission date"><Input type="date" required value={editDate} onChange={(event) => setEditDate(event.target.value)} /></Field>
         <Field label="Accommodation (stay)"><Select value={editStay} onChange={(event) => { setEditStay(event.target.value); const fee = currentCourseFeeFor(editCourse, event.target.value); if (fee) setEditFee(fee); }}><option value="no">Not needed</option><option value="yes">Needs stay</option></Select></Field>
+        <Field label="Salesperson" hint="Who gets credit for this admission."><Select value={editSalesperson} onChange={(event) => setEditSalesperson(event.target.value)}><option value="">Not set</option>{staff.map((member) => <option key={member.id} value={member.id}>{member.fullName}</option>)}</Select></Field>
         <Field label="Agreed fee before discount (₹)" hint={currentCourseFeeFor(editCourse, editStay) ? `Current course fee: ₹${currentCourseFeeFor(editCourse, editStay)}` : ""}><div className="flex gap-2"><Input type="number" min="0" step="0.01" required value={editFee} onChange={(event) => setEditFee(event.target.value)} />{currentCourseFeeFor(editCourse, editStay) && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={() => setEditFee(currentCourseFeeFor(editCourse, editStay))}>Use course fee</Button>}</div></Field>
         <Field label="Approved discount (%)" hint={editDiscountPaise ? `≈ ${rupees(editDiscountPaise)}` : ""}><Input type="number" min="0" max="100" step="0.01" required value={editDiscount} onChange={(event) => setEditDiscount(event.target.value)} /></Field>
         {editAdvancePayment && <Field label="Advance payment (₹)" hint="Recorded as a payment at admission. Changing it edits that payment and is logged on its history."><Input type="number" min="0.01" step="0.01" required value={editAdvanceAmount} onChange={(event) => setEditAdvanceAmount(event.target.value)} /></Field>}
         {editAdvancePayment && <Field label="Advance payment method"><Select value={editAdvanceMethod} onChange={(event) => setEditAdvanceMethod(event.target.value)}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></Select></Field>}
         <div className="rounded-lg bg-stone-50 p-3 text-sm sm:col-span-2"><div className="flex justify-between"><span>Discount</span><strong>{rupees(editDiscountPaise)}</strong></div><div className="mt-1 flex justify-between"><span>Final fee</span><strong>{rupees(editFinalFeePaise)}</strong></div><div className="mt-1 flex justify-between"><span>Remaining balance</span><strong>{rupees(editRemainingPaise)}</strong></div></div>
         <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={3} defaultValue={editingAdmission?.notes || ""} /></Field>
+      </FormDialog>
+
+      <FormDialog open={!!postponing && canManage} onOpenChange={(open) => { if (!open) setPostponing(null); }} title="Postpone admission" description={postponing ? `${postponing.student.fullName} · ${postponing.enrollmentId}` : ""} onSubmit={submitPostpone} busy={busy} submitLabel="Postpone" bodyClassName="sm:grid-cols-1">
+        <p className="text-sm text-stone-600">Their batch seat is freed up until they resume. You can resume the admission any time from the row menu.</p>
+        <Field label="Expected resume date"><Input type="date" required value={postponeResumeDate} onChange={(event) => setPostponeResumeDate(event.target.value)} /></Field>
       </FormDialog>
 
       <Dialog open={dialogOpen && canManage} onOpenChange={setDialogOpen}>
@@ -338,10 +379,29 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
               <Field label="Batch"><Select name="batch" key={selectedCourse} required defaultValue={nextInterest?.batch?.id || ""}><option value="">Select batch</option>{availableBatches.map((batch) => <option key={batch.id} value={batch.id}>{batch.name}</option>)}</Select></Field>
               <Field label="Admission date"><Input type="date" name="admissionDate" required defaultValue={todayLocal()} /></Field>
               <Field label="Accommodation (stay)"><Select value={stay} onChange={(event) => chooseStay(event.target.value)}><option value="no">Not needed</option><option value="yes">Needs stay</option></Select></Field>
+              <Field label="Salesperson" hint="Who gets credit for this admission."><Select value={salesperson} onChange={(event) => setSalesperson(event.target.value)}><option value="">Not set</option>{staff.map((member) => <option key={member.id} value={member.id}>{member.fullName}</option>)}</Select></Field>
               <Field label="Agreed fee before discount (₹)" hint={selectedCourse ? "Filled from the course fee. You can change it." : ""}><Input type="number" min="0" step="0.01" name="fee" required value={feeValue} onChange={(event) => setFeeOverride(event.target.value)} /></Field>
               <Field label="Approved discount (%)" hint={discountPaise ? `≈ ${rupees(discountPaise)}` : ""}><Input type="number" min="0" max="100" step="0.01" name="discount" required value={discount} onChange={(event) => setDiscount(event.target.value)} /></Field>
               <Field label="Advance payment (₹)"><Input type="number" min="0" max={(finalFeePaise / 100).toFixed(2)} step="0.01" name="advancePayment" required value={advancePayment} onChange={(event) => setAdvancePayment(event.target.value)} /></Field>
-              <Field label="Advance payment method"><Select name="advancePaymentMethod" defaultValue="cash"><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></Select></Field>
+              {Number(advancePayment) > 0 && !splitAdvance && <Field label="Advance payment method"><Select name="advancePaymentMethod" defaultValue="cash"><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></Select></Field>}
+              {Number(advancePayment) > 0 && (
+                <div className="sm:col-span-2">
+                  <label className="flex items-center gap-2 text-sm text-stone-700"><input type="checkbox" checked={splitAdvance} onChange={(event) => setSplitAdvance(event.target.checked)} className="accent-primary" />Paid using more than one method (e.g. part cash, part UPI)</label>
+                  {splitAdvance && (
+                    <div className="mt-3 space-y-2">
+                      {advanceSplits.map((row, index) => (
+                        <div key={index} className="flex gap-2">
+                          <Select className="w-40" value={row.method} onChange={(event) => updateSplitRow(index, { method: event.target.value })}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></Select>
+                          <Input type="number" min="0" step="0.01" placeholder="Amount (₹)" value={row.amount} onChange={(event) => updateSplitRow(index, { amount: event.target.value })} />
+                          {advanceSplits.length > 2 && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={() => removeSplitRow(index)}>Remove</Button>}
+                        </div>
+                      ))}
+                      {advanceSplits.length < 4 && <Button type="button" variant="outline" className="h-10 px-4" onClick={addSplitRow}>+ Add method</Button>}
+                      <p className={`text-xs ${splitTotalPaise === Math.round(Number(advancePayment || 0) * 100) ? "text-stone-500" : "text-red-600"}`}>Split total: {rupees(splitTotalPaise)} of {rupees(Math.round(Number(advancePayment || 0) * 100))}</p>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="rounded-lg bg-stone-50 p-3 text-sm sm:col-span-2"><div className="flex justify-between"><span>Discount</span><strong>{rupees(discountPaise)}</strong></div><div className="mt-1 flex justify-between"><span>Final fee</span><strong>{rupees(finalFeePaise)}</strong></div><div className="mt-1 flex justify-between"><span>Remaining balance</span><strong>{rupees(remainingPaise)}</strong></div></div>
               <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={3} /></Field>
             </DialogBody>
@@ -352,7 +412,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
       <Dialog open={!!viewing} onOpenChange={(open) => { if (!open) setViewing(null); }}>
         <DialogContent className="max-w-xl">
           <DialogHeader><DialogTitle>{viewing?.student.fullName}</DialogTitle><DialogDescription>{viewing?.enrollmentId}</DialogDescription></DialogHeader>
-          <DialogBody>{viewing && <dl className="divide-y divide-stone-100 text-sm">{[["Phone", viewing.student.primaryPhone], ["Course", titleCase(viewing.course.name)], ["Batch", titleCase(batchTitle(viewing.batch.name))], ["Admitted", formatDate(viewing.admissionDate)], ["Accommodation", viewing.accommodation ? "Included (with stay)" : "Not included"], ["Course fee", rupees(viewing.finalFeePaise)], ["Paid", rupees(viewing.paidPaise || 0)], ["Remaining balance", rupees(viewing.balancePaise ?? viewing.finalFeePaise)], ["Registration", String(viewing.registrationStatus || "").replaceAll("_", " ")], ["Status", viewing.status]].map(([label, value]) => <div key={label} className="grid grid-cols-2 gap-3 py-2.5"><dt className="text-stone-500">{label}</dt><dd className="font-medium capitalize text-stone-900">{value}</dd></div>)}</dl>}</DialogBody>
+          <DialogBody>{viewing && <dl className="divide-y divide-stone-100 text-sm">{[["Phone", viewing.student.primaryPhone], ["Course", titleCase(viewing.course.name)], ["Batch", titleCase(batchTitle(viewing.batch.name))], ["Admitted", formatDate(viewing.admissionDate)], ["Accommodation", viewing.accommodation ? "Included (with stay)" : "Not included"], ["Course fee", rupees(viewing.finalFeePaise)], ["Paid", rupees(viewing.paidPaise || 0)], ["Remaining balance", rupees(viewing.balancePaise ?? viewing.finalFeePaise)], ["Registration", String(viewing.registrationStatus || "").replaceAll("_", " ")], ["Status", viewing.status], ...(viewing.status === "postponed" && viewing.resumeDate ? [["Expected resume", formatDate(viewing.resumeDate)]] : []), ["Salesperson", viewing.salesperson?.fullName || "Not set"]].map(([label, value]) => <div key={label} className="grid grid-cols-2 gap-3 py-2.5"><dt className="text-stone-500">{label}</dt><dd className="font-medium capitalize text-stone-900">{value}</dd></div>)}</dl>}</DialogBody>
           <DialogFooter><Button type="button" className="h-11 px-6" onClick={() => setViewing(null)}>Close</Button></DialogFooter>
         </DialogContent>
       </Dialog>

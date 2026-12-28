@@ -6,7 +6,8 @@ import { useAutoRefresh } from "@/lib/use-auto-refresh";
 import { formatDate } from "@/utils/format";
 import { ACADEMY_NAME } from "@/constants/branding";
 import { logoHtml } from "@/utils/logo-html";
-import { exportCsv } from "@/utils/export-csv";
+import { exportXlsx } from "@/utils/export-xlsx";
+import { openReportWindow, renderTableReport } from "@/utils/print-table";
 import { ArrowLeft, Plus, Search } from "lucide-react";
 import { IconButton } from "@/components/ui/icon-button";
 import { WhatsAppIcon } from "@/components/ui/whatsapp-icon";
@@ -29,6 +30,17 @@ const money = (value) => `₹${(value / 100).toLocaleString("en-IN", { minimumFr
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
 const methodLabel = (value) => value.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase());
+
+/** The advance payment entries recorded at admission (split across methods counts as more than one), excluding any that were later reversed. */
+function advanceEntriesFor(payments) {
+  const reversedIds = new Set((payments || []).filter((entry) => entry.correctsPayment).map((entry) => entry.correctsPayment));
+  return (payments || []).filter((entry) => entry.type === "payment" && entry.notes === "Advance payment at admission" && !reversedIds.has(entry.id));
+}
+function advanceSummary(payments) {
+  const entries = advanceEntriesFor(payments);
+  if (!entries.length) return null;
+  return { totalPaise: entries.reduce((sum, entry) => sum + entry.amountPaise, 0), methods: entries.map((entry) => methodLabel(entry.method)), entries };
+}
 
 const RECEIPT_RULES = [
   [".sheet", "max-width:800px;min-height:1000px;margin:20px auto;background:#fff;padding:44px 48px;box-shadow:0 8px 32px #29252412;display:flex;flex-direction:column"],
@@ -75,11 +87,15 @@ function receiptSheetHtml(item, admission, ledger, profile) {
   const amount = escapeHtml(money(item.amountPaise));
   const balance = escapeHtml(money(ledger.outstandingPaise));
   const contact = [profile?.phone, profile?.email, "www.entrainacademy.co"].filter(Boolean).map(escapeHtml).join(" <span>•</span> ");
+  const advance = !refund ? advanceSummary(ledger.payments) : null;
+  const isAdvanceItself = advance && advance.entries.length === 1 && advance.entries[0].id === item.id;
+  const advanceMethodsText = advance ? advance.methods.join(" + ") : "";
+  const advanceLine = advance && !isAdvanceItself ? `<div><span>Advance paid at admission (${escapeHtml(advanceMethodsText)})</span><strong>${escapeHtml(money(advance.totalPaise))}</strong></div>` : "";
   return `<header class="top"><div class="brand">${logoHtml(76, "/images/entrain-receipt-logo.png", "0")}<p>${escapeHtml(profile?.address || "Manjeri, Kerala, India")}</p></div><div class="title"><p class="eyebrow">${refund ? "Refund confirmation" : "Payment confirmation"}</p><h1>RECEIPT</h1></div></header><div class="rule"></div>
     <section class="details"><div><h2>Issued to</h2><p><strong>${student}</strong></p><p>${escapeHtml(admission?.student.primaryPhone || "")}</p><p class="muted">${course}</p></div><div class="right"><h2>Receipt details</h2><p><strong>${escapeHtml(item.paymentId)}</strong></p><p>Date: ${escapeHtml(formatDate(item.paymentDate))}</p><p>Admission: ${escapeHtml(ledger.enrollmentId)}</p></div></section>
-    <div class="meta"><div><span class="muted">Payment method</span><br><strong>${escapeHtml(methodLabel(item.method))}</strong></div>${item.referenceNumber ? `<div><span class="muted">Reference</span><br><strong>${escapeHtml(item.referenceNumber)}</strong></div>` : ""}</div>
+    <div class="meta"><div><span class="muted">Payment method</span><br><strong>${escapeHtml(methodLabel(item.method))}${isAdvanceItself && advance.entries.length > 1 ? ` (split: ${escapeHtml(advanceMethodsText)})` : ""}</strong></div>${item.referenceNumber ? `<div><span class="muted">Reference</span><br><strong>${escapeHtml(item.referenceNumber)}</strong></div>` : ""}</div>
     <table class="items"><thead><tr><th>Description</th><th>Amount</th></tr></thead><tbody><tr><td>${refund ? "Refund for" : "Payment for"} ${course}<span>${escapeHtml(ledger.enrollmentId)}</span></td><td>${amount}</td></tr></tbody></table>
-    <div class="summary"><div><span>Final course fee</span><strong>${escapeHtml(money(ledger.finalFeePaise))}</strong></div><div><span>Net paid to date</span><strong>${escapeHtml(money(ledger.netPaidPaise))}</strong></div><div><span>Current balance</span><strong>${balance}</strong></div><div class="grand"><span>${refund ? "Refunded" : "Received"}</span><strong>${amount}</strong></div></div>
+    <div class="summary">${advanceLine}<div><span>Final course fee</span><strong>${escapeHtml(money(ledger.finalFeePaise))}</strong></div><div><span>Net paid to date</span><strong>${escapeHtml(money(ledger.netPaidPaise))}</strong></div><div><span>Current balance</span><strong>${balance}</strong></div><div class="grand"><span>${refund ? "Refunded" : "Received"}</span><strong>${amount}</strong></div></div>
     ${item.notes ? `<p class="note">Note: ${escapeHtml(item.notes)}</p>` : ""}<p class="note">${escapeHtml(profile?.receiptFooter || "Thank you for choosing Entrain Academy.")}</p>
     <footer class="footer">${contact}</footer>`;
 }
@@ -144,6 +160,9 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const [editing, setEditing] = useState(null);
   const [editReason, setEditReason] = useState("");
   const [editKey, setEditKey] = useState(() => newUuid());
+  const [splitPayment, setSplitPayment] = useState(false);
+  const [paymentSplits, setPaymentSplits] = useState([{ method: "cash", amount: "" }, { method: "upi", amount: "" }]);
+  const [recordAmount, setRecordAmount] = useState("");
 
   const listUrl = useCallback(() => {
     const params = new URLSearchParams({ batchId: selectedBatch.id, page: String(page), active: "true" });
@@ -186,10 +205,21 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const current = admissions.find((item) => item.id === selected);
   const target = admissions.find((item) => item.id === recordFor);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const pageReportColumns = [["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => titleCase(r.course.name)], ["Fee (INR)", (r) => Number((r.finalFeePaise / 100).toFixed(2))], ["Paid (INR)", (r) => Number((r.paidPaise / 100).toFixed(2))], ["Balance (INR)", (r) => Number((r.balancePaise / 100).toFixed(2))], ["Payment status", (r) => statusLabel[r.paymentStatus]]];
+  const pageReportTotals = [null, null, null, null, "sum", "sum", "sum", null];
+  const printPageReport = () => {
+    const win = openReportWindow();
+    if (!win) { setError("Allow pop-ups for this site to print reports."); return; }
+    renderTableReport(win, { title: "Payments report", subtitle: selectedBatch ? `${selectedBatch.name} · ${titleCase(selectedBatch.courseName)}` : "", academyName: profile?.academyName || ACADEMY_NAME, columns: pageReportColumns, rows: live, totals: pageReportTotals });
+  };
   const corrected = new Set(ledger?.payments.filter((item) => item.correctsPayment).map((item) => item.correctsPayment));
   const canReverse = (item) => canManage && item.type !== "correction" && !corrected.has(item.id) && (item.type !== "payment" || canRefund);
   const canEditPayment = (item) => canManage && item.type !== "correction" && !corrected.has(item.id) && (item.type !== "refund" || canRefund);
-  const openRecord = (id = "", nextType = "payment") => { setRecordFor(id); setType(nextType); setKey(newUuid()); setError(""); setRecordOpen(true); };
+  const openRecord = (id = "", nextType = "payment") => { setRecordFor(id); setType(nextType); setKey(newUuid()); setError(""); setRecordOpen(true); setSplitPayment(false); setPaymentSplits([{ method: "cash", amount: "" }, { method: "upi", amount: "" }]); const match = admissions.find((item) => item.id === id); setRecordAmount(match && nextType === "payment" && match.balancePaise > 0 ? (match.balancePaise / 100).toFixed(2) : ""); };
+  const addPaymentSplitRow = () => setPaymentSplits((current) => (current.length >= 4 ? current : [...current, { method: "other", amount: "" }]));
+  const removePaymentSplitRow = (index) => setPaymentSplits((current) => current.filter((_, i) => i !== index));
+  const updatePaymentSplitRow = (index, changes) => setPaymentSplits((current) => current.map((row, i) => (i === index ? { ...row, ...changes } : row)));
+  const paymentSplitTotalPaise = paymentSplits.reduce((sum, row) => sum + Math.round(Number(row.amount || 0) * 100), 0);
   const open = (id) => { setLedger(null); setSelected(id); setNotice(""); };
   const back = () => { setSelected(""); setLedger(null); setNotice(""); };
   const openEditPayment = (item) => { setEditing(item); setEditReason(""); setEditKey(newUuid()); setError(""); setNotice(""); };
@@ -214,11 +244,21 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
     try {
       if (!recordFor) throw new Error("Choose the admission this payment is for.");
       if (!/^\d+(?:\.\d{1,2})?$/.test(raw) || Number(raw) <= 0) throw new Error("Enter a positive amount with at most two decimal places.");
-      const payload = { enrollmentId: recordFor, amountPaise: Math.round(Number(raw) * 100), type: values.get("type"), method: values.get("method"), paymentDate: new Date(`${values.get("paymentDate")}T12:00:00+05:30`).toISOString(), referenceNumber: values.get("referenceNumber"), notes: values.get("notes"), idempotencyKey: key };
-      const result = await apiRequest("/v1/payments", { method: "POST", body: JSON.stringify(payload) });
+      const totalPaise = Math.round(Number(raw) * 100);
+      const filledSplits = paymentSplits.filter((row) => Number(row.amount) > 0).map((row) => ({ amountPaise: Math.round(Number(row.amount) * 100), method: row.method }));
+      const useSplits = splitPayment && filledSplits.length >= 2;
+      if (useSplits && paymentSplitTotalPaise !== totalPaise) throw new Error("The split amounts must add up to the total amount.");
+      const base = { enrollmentId: recordFor, type: values.get("type"), paymentDate: new Date(`${values.get("paymentDate")}T12:00:00+05:30`).toISOString(), referenceNumber: values.get("referenceNumber"), notes: values.get("notes") };
+      const entries = useSplits ? filledSplits : [{ amountPaise: totalPaise, method: values.get("method") }];
+      let repeatedAny = false; let lastResult;
+      for (const [index, entry] of entries.entries()) {
+        const result = await apiRequest("/v1/payments", { method: "POST", body: JSON.stringify({ ...base, ...entry, idempotencyKey: entries.length > 1 ? `${key}:${index}` : key }) });
+        if (result.repeated) repeatedAny = true;
+        lastResult = result;
+      }
       await reload(); setRecordOpen(false); setKey(newUuid());
       setSelected(recordFor); setLedger(await apiRequest(`/v1/payments/ledger/${recordFor}`));
-      setNotice(result.repeated ? "This entry was already saved." : `${payload.type === "refund" ? "Refund" : "Payment"} ${result.payment.paymentId} recorded. You can print the receipt below.`);
+      setNotice(repeatedAny ? "This entry was already saved." : entries.length > 1 ? `${entries.length} ${base.type === "refund" ? "refund" : "payment"} entries recorded. You can print the receipts below.` : `${base.type === "refund" ? "Refund" : "Payment"} ${lastResult.payment.paymentId} recorded. You can print the receipt below.`);
     } catch (failure) { setError(failure.message); } finally { setBusy(false); }
   }
   async function reverse(event) {
@@ -245,6 +285,9 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   function whatsappReceipt(item) {
     const digits = String(current?.student.primaryPhone || "").replace(/\D/g, "");
     const phone = digits.length === 10 ? `91${digits}` : digits;
+    const advance = item.type !== "refund" ? advanceSummary(ledger.payments) : null;
+    const isAdvanceItself = advance && advance.entries.length === 1 && advance.entries[0].id === item.id;
+    const advanceMethodsText = advance ? advance.methods.join(" + ") : "";
     const lines = [
       `${profile?.academyName || ACADEMY_NAME} · ${item.type === "refund" ? "Refund" : "Payment"} receipt`,
       `Receipt: ${item.paymentId}`,
@@ -253,8 +296,9 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
       `Course: ${current?.course.name || ""}`,
       `Date: ${formatDate(item.paymentDate)}`,
       `${item.type === "refund" ? "Refunded" : "Received"}: ${money(item.amountPaise)}`,
-      `Method: ${methodLabel(item.method)}`,
+      `Method: ${methodLabel(item.method)}${isAdvanceItself && advance.entries.length > 1 ? ` (split: ${advanceMethodsText})` : ""}`,
       ...(item.referenceNumber ? [`Reference: ${item.referenceNumber}`] : []),
+      ...(advance && !isAdvanceItself ? [`Advance paid at admission: ${money(advance.totalPaise)} (${advanceMethodsText})`] : []),
       `Current outstanding balance: ${money(ledger.outstandingPaise)}`,
     ];
     return `https://wa.me/${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
@@ -287,7 +331,8 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
               <form onSubmit={(event) => { event.preventDefault(); if (search.trim() !== appliedSearch || page !== 1) { setLoading(true); setPage(1); setAppliedSearch(search.trim()); } }} className="flex gap-2"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search student or ID" aria-label="Search students in batch" className="h-10 w-48 bg-white" /><Button type="submit" variant="outline">Search</Button></form>
               <Select value={statusFilter} onChange={(event) => { setLoading(true); setPage(1); setStatusFilter(event.target.value); }} aria-label="Filter by payment status" className="h-10 w-48 bg-white"><option value="">All payment statuses</option>{Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
               {canManage && <Button type="button" onClick={() => openRecord()} disabled={!live.length}>Record payment</Button>}
-              <Button type="button" variant="outline" disabled={!live.length} onClick={() => exportCsv("payments-page", [["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => r.course.name], ["Fee (INR)", (r) => (r.finalFeePaise / 100).toFixed(2)], ["Paid (INR)", (r) => (r.paidPaise / 100).toFixed(2)], ["Balance (INR)", (r) => (r.balancePaise / 100).toFixed(2)], ["Payment status", (r) => statusLabel[r.paymentStatus]]], live)}>Export page</Button>
+              <Button type="button" variant="outline" disabled={!live.length} onClick={() => exportXlsx("payments-page", pageReportColumns, live, { totals: pageReportTotals })}>Export Excel</Button>
+              <Button type="button" variant="outline" disabled={!live.length} onClick={() => printPageReport()}>Export PDF</Button>
             </div>
             {loading ? <TableSkeleton columns={7} /> : live.length ? (
               <Table showScrollbar className="min-w-[900px]">
@@ -356,13 +401,29 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
       )}
 
       <FormDialog open={recordOpen && canManage} onOpenChange={setRecordOpen} title={type === "refund" ? "Record a refund" : "Record a payment"} description="Records only. This does not charge a card or transfer funds." onSubmit={submit} busy={busy} submitLabel={type === "refund" ? "Record refund" : "Record payment"} formKey={`${key}-${recordFor}`}>
-        <Field label="Admission" className="sm:col-span-2"><Select value={recordFor} onChange={(event) => { setRecordFor(event.target.value); setKey(newUuid()); }} required><option value="">Choose an admission</option>{live.map((item) => <option key={item.id} value={item.id}>{item.enrollmentId} · {item.student.fullName} · {titleCase(item.course.name)}{item.balancePaise > 0 ? ` · due ${money(item.balancePaise)}` : ""}</option>)}</Select></Field>
+        <Field label="Admission" className="sm:col-span-2"><Select value={recordFor} onChange={(event) => { setRecordFor(event.target.value); setKey(newUuid()); const match = live.find((item) => item.id === event.target.value); setRecordAmount(match && type === "payment" && match.balancePaise > 0 ? (match.balancePaise / 100).toFixed(2) : ""); }} required><option value="">Choose an admission</option>{live.map((item) => <option key={item.id} value={item.id}>{item.enrollmentId} · {item.student.fullName} · {titleCase(item.course.name)}{item.balancePaise > 0 ? ` · due ${money(item.balancePaise)}` : ""}</option>)}</Select></Field>
         {target && <p className="rounded-lg bg-stone-50 px-3 py-2 text-sm text-stone-700 sm:col-span-2">Fee {money(target.finalFeePaise)} · Paid {money(target.paidPaise)} · <strong className={target.balancePaise > 0 ? "text-red-700" : "text-emerald-700"}>Balance {money(target.balancePaise)}</strong></p>}
         <Field label="Type"><Select name="type" value={type} onChange={(event) => setType(event.target.value)}><option value="payment">Payment received</option>{canRefund && <option value="refund">Refund issued</option>}</Select></Field>
-        <Field label="Amount (₹)"><Input name="amount" type="number" min="0.01" step="0.01" required defaultValue={target && type === "payment" && target.balancePaise > 0 ? (target.balancePaise / 100).toFixed(2) : ""} /></Field>
-        <Field label="Method"><Select name="method">{[["cash", "Cash"], ["upi", "UPI"], ["bank_transfer", "Bank transfer"], ["card", "Card"], ["other", "Other"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>
+        <Field label="Amount (₹)"><Input name="amount" type="number" min="0.01" step="0.01" required value={recordAmount} onChange={(event) => setRecordAmount(event.target.value)} /></Field>
+        {!splitPayment && <Field label="Method"><Select name="method">{[["cash", "Cash"], ["upi", "UPI"], ["bank_transfer", "Bank transfer"], ["card", "Card"], ["other", "Other"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>}
         <Field label="Date"><Input name="paymentDate" type="date" required defaultValue={today} /></Field>
         <Field label="Reference"><Input name="referenceNumber" placeholder="UPI / cheque / transaction no." /></Field>
+        <div className="sm:col-span-2">
+          <label className="flex items-center gap-2 text-sm text-stone-700"><input type="checkbox" checked={splitPayment} onChange={(event) => setSplitPayment(event.target.checked)} className="accent-primary" />Paid using more than one method (e.g. part cash, part UPI)</label>
+          {splitPayment && (
+            <div className="mt-3 space-y-2">
+              {paymentSplits.map((row, index) => (
+                <div key={index} className="flex gap-2">
+                  <Select className="w-40" value={row.method} onChange={(event) => updatePaymentSplitRow(index, { method: event.target.value })}><option value="cash">Cash</option><option value="upi">UPI</option><option value="bank_transfer">Bank transfer</option><option value="card">Card</option><option value="other">Other</option></Select>
+                  <Input type="number" min="0" step="0.01" placeholder="Amount (₹)" value={row.amount} onChange={(event) => updatePaymentSplitRow(index, { amount: event.target.value })} />
+                  {paymentSplits.length > 2 && <Button type="button" variant="outline" className="h-11 shrink-0 px-3" onClick={() => removePaymentSplitRow(index)}>Remove</Button>}
+                </div>
+              ))}
+              {paymentSplits.length < 4 && <Button type="button" variant="outline" className="h-10 px-4" onClick={addPaymentSplitRow}>+ Add method</Button>}
+              <p className={`text-xs ${paymentSplitTotalPaise === Math.round(Number(recordAmount || 0) * 100) ? "text-stone-500" : "text-red-600"}`}>Split total: {money(paymentSplitTotalPaise)} of {money(Math.round(Number(recordAmount || 0) * 100))}</p>
+            </div>
+          )}
+        </div>
         <Field label="Add note" className="sm:col-span-2"><Textarea name="notes" rows={2} /></Field>
       </FormDialog>
 

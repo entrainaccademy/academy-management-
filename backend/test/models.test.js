@@ -33,7 +33,7 @@ test("enrollment validates paise and discount while keeping separate statuses", 
   await assert.rejects(new Enrollment(validEnrollment({ approvedDiscountPaise: 100001 })).validate());
   const activeIndex = Enrollment.schema.indexes().find(([fields]) => fields.student === 1 && fields.batch === 1);
   assert.equal(activeIndex[1].unique, true);
-  assert.deepEqual(activeIndex[1].partialFilterExpression.status.$in, ["confirmed", "ongoing"]);
+  assert.deepEqual(activeIndex[1].partialFilterExpression.status.$in, ["confirmed", "ongoing", "postponed"]);
 });
 
 test("course, batch, payment and counter reject invalid quantities", async () => {
