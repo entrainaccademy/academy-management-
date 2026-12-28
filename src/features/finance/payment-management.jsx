@@ -30,7 +30,8 @@ const statusLabel = { unpaid: "Unpaid", partially_paid: "Partially paid", fully_
 const money = (value) => `₹${(value / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`;
 
 const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]);
-const methodLabel = (value) => value.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase());
+const METHOD_LABELS = { cash: "Cash", upi: "UPI / G Pay", bank_transfer: "Bank transfer", card: "Card", other: "Other" };
+const methodLabel = (value) => METHOD_LABELS[value] || value.replaceAll("_", " ").replace(/^./, (char) => char.toUpperCase());
 
 /** The advance payment entries recorded at admission (split across methods counts as more than one), excluding any that were later reversed. */
 function advanceEntriesFor(payments) {
@@ -168,6 +169,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const [dailyDate, setDailyDate] = useState("");
   const [dailyLoading, setDailyLoading] = useState(false);
   const [dailyData, setDailyData] = useState(null);
+  const [fullyPaidOnly, setFullyPaidOnly] = useState(false);
 
   const listUrl = useCallback(() => {
     const params = new URLSearchParams({ batchId: selectedBatch.id, page: String(page), active: "true" });
@@ -210,12 +212,13 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
   const current = admissions.find((item) => item.id === selected);
   const target = admissions.find((item) => item.id === recordFor);
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const pageReportColumns = [["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => titleCase(r.course.name)], ["Fee (INR)", (r) => Number((r.finalFeePaise / 100).toFixed(2))], ["Paid (INR)", (r) => Number((r.paidPaise / 100).toFixed(2))], ["Balance (INR)", (r) => Number((r.balancePaise / 100).toFixed(2))], ["Payment status", (r) => statusLabel[r.paymentStatus]]];
-  const pageReportTotals = [null, null, null, null, "sum", "sum", "sum", null];
+  const pageReportColumns = [["Admission ID", (r) => r.enrollmentId], ["Student", (r) => r.student.fullName], ["Phone", (r) => r.student.primaryPhone], ["Course", (r) => titleCase(r.course.name)], ["Fee (INR)", (r) => Number((r.finalFeePaise / 100).toFixed(2))], ["Paid (INR)", (r) => Number((r.paidPaise / 100).toFixed(2))], ["Balance (INR)", (r) => Number((r.balancePaise / 100).toFixed(2))], ["Payment method", (r) => (r.paymentMethods || []).map(methodLabel).join(" + ") || "—"], ["Payment status", (r) => statusLabel[r.paymentStatus]]];
+  const pageReportTotals = [null, null, null, null, "sum", "sum", "sum", null, null];
+  const reportRows = fullyPaidOnly ? live.filter((item) => item.paymentStatus === "fully_paid") : live;
   const printPageReport = () => {
     const win = openReportWindow();
     if (!win) { setError("Allow pop-ups for this site to print reports."); return; }
-    renderTableReport(win, { title: "Payments report", subtitle: selectedBatch ? `${selectedBatch.name} · ${titleCase(selectedBatch.courseName)}` : "", academyName: profile?.academyName || ACADEMY_NAME, columns: pageReportColumns, rows: live, totals: pageReportTotals });
+    renderTableReport(win, { title: "Payments report", subtitle: selectedBatch ? `${selectedBatch.name} · ${titleCase(selectedBatch.courseName)}${fullyPaidOnly ? " · Fully paid only" : ""}` : "", academyName: profile?.academyName || ACADEMY_NAME, columns: pageReportColumns, rows: reportRows, totals: pageReportTotals });
   };
   const corrected = new Set(ledger?.payments.filter((item) => item.correctsPayment).map((item) => item.correctsPayment));
   const canReverse = (item) => canManage && item.type !== "correction" && !corrected.has(item.id) && (item.type !== "payment" || canRefund);
@@ -364,8 +367,9 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
               <form onSubmit={(event) => { event.preventDefault(); if (search.trim() !== appliedSearch || page !== 1) { setLoading(true); setPage(1); setAppliedSearch(search.trim()); } }} className="flex gap-2"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search student or ID" aria-label="Search students in batch" className="h-10 w-48 bg-white" /><Button type="submit" variant="outline">Search</Button></form>
               <Select value={statusFilter} onChange={(event) => { setLoading(true); setPage(1); setStatusFilter(event.target.value); }} aria-label="Filter by payment status" className="h-10 w-48 bg-white"><option value="">All payment statuses</option>{Object.entries(statusLabel).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select>
               {canManage && <Button type="button" onClick={() => openRecord()} disabled={!live.length}>Record payment</Button>}
-              <Button type="button" variant="outline" disabled={!live.length} onClick={() => exportXlsx("payments-page", pageReportColumns, live, { totals: pageReportTotals })}>Export Excel</Button>
-              <Button type="button" variant="outline" disabled={!live.length} onClick={() => printPageReport()}>Export PDF</Button>
+              <label className="flex items-center gap-1.5 text-sm text-stone-700"><input type="checkbox" checked={fullyPaidOnly} onChange={(event) => setFullyPaidOnly(event.target.checked)} className="accent-primary" />Fully paid only</label>
+              <Button type="button" variant="outline" disabled={!reportRows.length} onClick={() => exportXlsx("payments-page", pageReportColumns, reportRows, { totals: pageReportTotals })}>Export Excel</Button>
+              <Button type="button" variant="outline" disabled={!reportRows.length} onClick={() => printPageReport()}>Export PDF</Button>
             </div>
             {loading ? <TableSkeleton columns={7} /> : live.length ? (
               <Table showScrollbar className="min-w-[900px]">

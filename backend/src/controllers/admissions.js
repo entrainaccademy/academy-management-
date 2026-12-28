@@ -41,10 +41,10 @@ export async function listAdmissions(req, res) {
   }
   const total = batchId ? await Enrollment.countDocuments(filter) : undefined;
   const items = await Enrollment.find(filter).populate(populate).sort({ admissionDate: -1, _id: -1 }).skip(batchId ? (page - 1) * 15 : 0).limit(batchId ? 15 : 100).lean();
-  const payments = await Payment.find({ enrollment: { $in: items.map((item) => item._id) } }).select("enrollment type amountPaise correctsPayment").lean();
+  const payments = await Payment.find({ enrollment: { $in: items.map((item) => item._id) } }).select("enrollment type amountPaise correctsPayment method").lean();
   const byEnrollment = new Map();
   for (const payment of payments) { const key = String(payment.enrollment); byEnrollment.set(key, [...(byEnrollment.get(key) || []), payment]); }
-  res.json({ data: { items: items.map((item) => { const money = ledger(item, byEnrollment.get(String(item._id)) || []); return { ...admissionData(item), paidPaise: money.netPaidPaise, balancePaise: money.outstandingPaise, paymentStatus: money.status }; }), ...(batchId ? { total, page } : {}) }, error: null });
+  res.json({ data: { items: items.map((item) => { const enrollmentPayments = byEnrollment.get(String(item._id)) || []; const money = ledger(item, enrollmentPayments); const paymentMethods = [...new Set(enrollmentPayments.filter((payment) => payment.type === "payment").map((payment) => payment.method))]; return { ...admissionData(item), paidPaise: money.netPaidPaise, balancePaise: money.outstandingPaise, paymentStatus: money.status, paymentMethods }; }), ...(batchId ? { total, page } : {}) }, error: null });
 }
 export async function listRegistrationBatches(req, res) {
   const [batches, counts] = await Promise.all([
