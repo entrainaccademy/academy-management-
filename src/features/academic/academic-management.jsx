@@ -154,7 +154,7 @@ export function AcademicManagement({ title, kind, canManage }) {
             {editing && <Field label="Status"><Select name="status" defaultValue={editing.status}>{batchStatuses.map((status) => <option key={status} value={status}>{cap(status)}</option>)}</Select></Field>}
             <details className="sm:col-span-2 rounded-lg border border-stone-200 px-4 py-3">
               <summary className="cursor-pointer text-sm font-medium text-stone-700">More details (optional)</summary>
-              <div className="mt-4 grid gap-x-4 gap-y-5 sm:grid-cols-2">
+              <div className="mt-4 grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
                 <Field label="Session timing"><Input value={draft.sessionTiming} onChange={(event) => setDraft((current) => ({ ...current, sessionTiming: event.target.value }))} placeholder="9:00 AM – 4:00 PM" /></Field>
                 <Field label="Trainer / chef"><Input value={draft.trainerName} onChange={(event) => setDraft((current) => ({ ...current, trainerName: event.target.value }))} /></Field>
                 <Field label="Location"><Input value={draft.location} onChange={(event) => setDraft((current) => ({ ...current, location: event.target.value }))} /></Field>

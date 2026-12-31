@@ -65,7 +65,7 @@ export function LiveMonitor({ title = "Live sessions" }) {
     <div>
       <Notify error={error} />
       <PageHeader title={title} />
-      <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[340px_1fr]">
         <div className="space-y-6">
           <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
             <h2 className="border-b border-stone-100 px-5 py-4 text-base font-semibold text-stone-900">At the academy (devices)</h2>
@@ -81,7 +81,7 @@ export function LiveMonitor({ title = "Live sessions" }) {
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-lg font-semibold text-stone-900">{selected ? selected.label : "Live registration"}</h2><span className="text-xs text-stone-500">{selected ? status : "Select a student"}</span></div>
           {selected && <p className="mt-1 text-xs text-stone-500">Saved revision {revision}. Updates appear as the student types; the form saves a moment after each change.</p>}
           {response ? (
-            <div className="mt-6 divide-y divide-stone-100">{response.fields.filter((field) => field.type !== "section").map((field) => <div key={field.fieldId} className="grid gap-1 py-3 sm:grid-cols-2"><span className="text-sm text-stone-500">{field.label}</span><span className="text-sm font-medium text-stone-900">{formatAnswer(response.answers[field.fieldId])}</span></div>)}</div>
+            <div className="mt-6 divide-y divide-stone-100">{response.fields.filter((field) => field.type !== "section").map((field) => <div key={field.fieldId} className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-2"><span className="text-sm text-stone-500">{field.label}</span><span className="text-sm font-medium text-stone-900">{formatAnswer(response.answers[field.fieldId])}</span></div>)}</div>
           ) : <p className="mt-12 text-center text-sm text-stone-500">{selected ? "Waiting for the student to start typing…" : "Choose a student on the left to watch their form fill in."}</p>}
         </section>
       </div>

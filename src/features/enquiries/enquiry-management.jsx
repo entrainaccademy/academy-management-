@@ -132,7 +132,7 @@ export function EnquiryManagement({ title = "Enquiries", canManage, canViewId, c
         <div className="space-y-2 sm:col-span-2">
           <p className="text-sm font-medium text-stone-700">Course and batch <span className="font-normal text-stone-500">— add a second row if the student takes two courses</span></p>
           {rows.map((row, index) => (
-            <div key={index} className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <div key={index} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
               <Select aria-label="Course" value={row.course} onChange={(event) => setRows((current) => current.map((entry, position) => position === index ? { course: event.target.value, batch: "" } : entry))}><option value="">Select course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}</Select>
               <Select aria-label="Batch" value={row.batch} disabled={!row.course} onChange={(event) => setRows((current) => current.map((entry, position) => position === index ? { ...entry, batch: event.target.value } : entry))}><option value="">Batch not decided</option>{upcoming(row.course).map((batch) => <option key={batch.id} value={batch.id}>{batch.name} · {formatDate(batch.startDate)}</option>)}</Select>
               {rows.length > 1 && <Button type="button" variant="outline" className="h-11" onClick={() => setRows((current) => current.filter((_, position) => position !== index))}>Remove</Button>}

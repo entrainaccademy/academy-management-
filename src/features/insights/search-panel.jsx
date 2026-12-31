@@ -35,7 +35,7 @@ export function SearchPanel() {
   const visibleBatches = course ? batches.filter((item) => item.course?.id === course) : batches;
 
   return <div className="space-y-6">
-    <form onSubmit={run} className="grid gap-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm md:grid-cols-[1fr_200px_200px_auto] md:items-end">
+    <form onSubmit={run} className="grid grid-cols-1 gap-3 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm md:grid-cols-[1fr_200px_200px_auto] md:items-end">
       <label className="text-xs font-semibold text-stone-600">Search students<div className="relative mt-1"><Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-stone-400" /><input value={query} onChange={(event) => setQuery(event.target.value)} className={`${inputClass} pl-9`} placeholder="Name, phone, email, course, form answer…" minLength={2} required /></div></label>
       <label className="text-xs font-semibold text-stone-600">Course<select value={course} onChange={(event) => { setCourse(event.target.value); setBatch(""); }} className={`mt-1 ${inputClass}`}><option value="">All courses</option>{courses.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label className="text-xs font-semibold text-stone-600">Batch<select value={batch} onChange={(event) => setBatch(event.target.value)} className={`mt-1 ${inputClass}`}><option value="">All batches</option>{visibleBatches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>

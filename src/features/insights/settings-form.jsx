@@ -29,7 +29,7 @@ export function SettingsForm() {
     <Notify error={error} /><Notify notice={notice} />
     <label className="block text-xs font-semibold text-stone-600">Academy name<input name="academyName" required minLength={2} maxLength={120} defaultValue={profile.academyName} className={inputClass} /></label>
     <label className="block text-xs font-semibold text-stone-600">Address<textarea name="address" rows={2} maxLength={300} defaultValue={profile.address} className={inputClass} /></label>
-    <div className="grid gap-5 sm:grid-cols-2"><label className="block text-xs font-semibold text-stone-600">Phone<input name="phone" maxLength={40} defaultValue={profile.phone} className={inputClass} /></label><label className="block text-xs font-semibold text-stone-600">Email<input name="email" type="email" maxLength={120} defaultValue={profile.email} className={inputClass} /></label></div>
+    <div className="grid grid-cols-1 gap-5 sm:grid-cols-2"><label className="block text-xs font-semibold text-stone-600">Phone<input name="phone" maxLength={40} defaultValue={profile.phone} className={inputClass} /></label><label className="block text-xs font-semibold text-stone-600">Email<input name="email" type="email" maxLength={120} defaultValue={profile.email} className={inputClass} /></label></div>
     <label className="block text-xs font-semibold text-stone-600">Receipt footer note<textarea name="receiptFooter" rows={2} maxLength={300} defaultValue={profile.receiptFooter} className={inputClass} /></label>
     <button type="submit" disabled={busy} className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover disabled:opacity-50">{busy ? "Saving…" : "Save settings"}</button>
   </form>;

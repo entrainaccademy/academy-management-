@@ -67,9 +67,9 @@ export function FormBuilder({ title: pageTitle = "Form builder", canManage }) {
       <Dialog open={!!editing && canManage} onOpenChange={(isOpen) => { if (!isOpen) setEditing(null); }}>
         <DialogContent className="max-w-6xl">
           <DialogHeader><DialogTitle>{editing?.id ? "Edit draft" : "New form"}</DialogTitle><DialogDescription>Published versions keep their original labels and order.</DialogDescription></DialogHeader>
-          <DialogBody className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
+          <DialogBody className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_380px]">
             <div className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Field label="Form title"><Input value={title} onChange={(event) => setTitle(event.target.value)} /></Field>
                 <Field label="Purpose"><Select value={type} disabled={!!editing?.id} onChange={(event) => changePurpose(event.target.value)}><option value="registration">Registration</option><option value="feedback">Feedback</option></Select></Field>
               </div>
@@ -78,7 +78,7 @@ export function FormBuilder({ title: pageTitle = "Form builder", canManage }) {
                 <label className="mt-3 flex items-center gap-2 font-medium text-stone-800"><input type="checkbox" className="accent-primary" checked={allCourses} onChange={(event) => setAllCourses(event.target.checked)} />Use this form for all courses and batches (including new ones)</label>
               </div>
               {!allCourses && (
-                <div className="grid gap-6 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                   <fieldset><legend className="text-sm font-medium text-stone-700">Courses</legend><div className="mt-2 max-h-32 space-y-2 overflow-y-auto rounded-lg border border-stone-200 p-3">{courses.map((course) => <label key={course.id} className={checkbox}><input type="checkbox" className="accent-primary" checked={courseIds.includes(course.id)} onChange={() => toggle(course.id, courseIds, setCourseIds)} />{course.name}</label>)}</div></fieldset>
                   <fieldset><legend className="text-sm font-medium text-stone-700">Batches</legend><div className="mt-2 max-h-32 space-y-2 overflow-y-auto rounded-lg border border-stone-200 p-3">{batches.map((batch) => <label key={batch.id} className={checkbox}><input type="checkbox" className="accent-primary" checked={batchIds.includes(batch.id)} onChange={() => toggle(batch.id, batchIds, setBatchIds)} />{batch.name}</label>)}</div></fieldset>
                 </div>
@@ -88,7 +88,7 @@ export function FormBuilder({ title: pageTitle = "Form builder", canManage }) {
                 <div className="space-y-3 py-4">
                   {fields.map((item, index) => (
                     <div key={item.fieldId} className="rounded-xl border border-stone-200 bg-stone-50 p-4">
-                      <div className="grid gap-3 sm:grid-cols-[1fr_170px_auto]">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_170px_auto]">
                         <Field label="Label"><Input value={item.label} onChange={(event) => changeField(index, { label: event.target.value })} /></Field>
                         <Field label="Type"><Select value={item.type} onChange={(event) => changeField(index, { type: event.target.value })}>{fieldTypes.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></Field>
                         <Button type="button" variant="outline" className="h-11 self-end" onClick={() => setFields((current) => current.filter((_, position) => position !== index))}>Remove</Button>

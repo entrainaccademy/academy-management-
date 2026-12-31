@@ -157,7 +157,7 @@ export function RegistrationManagement({ title = "Registrations", canManage, can
       <Dialog open={!!response} onOpenChange={(open) => { if (!open) { setResponse(null); setViewingId(""); } }}>
         <DialogContent className="max-w-2xl">
           <DialogHeader><DialogTitle>Registration answers</DialogTitle><DialogDescription>{response?.studentName} · {response?.enrollmentId} · revision {response?.revision} · refreshes automatically</DialogDescription></DialogHeader>
-          <DialogBody>{response && <dl className="divide-y divide-stone-100">{response.fields.filter((field) => field.type !== "section").map((field) => <div key={field.fieldId} className="grid gap-1 py-3 sm:grid-cols-2"><dt className="text-sm text-stone-500">{field.label}</dt><dd className="text-sm font-medium text-stone-900">{formatAnswer(response.answers[field.fieldId])}</dd></div>)}</dl>}</DialogBody>
+          <DialogBody>{response && <dl className="divide-y divide-stone-100">{response.fields.filter((field) => field.type !== "section").map((field) => <div key={field.fieldId} className="grid grid-cols-1 gap-1 py-3 sm:grid-cols-2"><dt className="text-sm text-stone-500">{field.label}</dt><dd className="text-sm font-medium text-stone-900">{formatAnswer(response.answers[field.fieldId])}</dd></div>)}</dl>}</DialogBody>
           <DialogFooter><Button type="button" variant="outline" className="h-11 px-5" onClick={printAnswers}>Print / Save as PDF</Button><Button type="button" className="h-11 px-6" onClick={() => setResponse(null)}>Close</Button></DialogFooter>
         </DialogContent>
       </Dialog>

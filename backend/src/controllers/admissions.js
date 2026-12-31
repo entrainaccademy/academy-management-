@@ -54,6 +54,14 @@ export async function listRegistrationBatches(req, res) {
   const byBatch = new Map(counts.map((entry) => [String(entry._id), entry]));
   res.json({ data: { items: batches.filter((batch) => byBatch.has(String(batch._id))).map((batch) => ({ id: String(batch._id), name: batch.name, courseName: batch.course?.name || "Course", startDate: batch.startDate, total: byBatch.get(String(batch._id)).total, pending: byBatch.get(String(batch._id)).pending })) }, error: null });
 }
+export async function listFeedbackBatches(req, res) {
+  const [batches, counts] = await Promise.all([
+    Batch.find().populate("course", "name").sort({ startDate: -1 }).lean(),
+    Enrollment.aggregate([{ $group: { _id: "$batch", total: { $sum: 1 }, pending: { $sum: { $cond: [{ $and: [{ $ne: ["$status", "cancelled"] }, { $ne: ["$feedbackStatus", "submitted"] }] }, 1, 0] } } } }]),
+  ]);
+  const byBatch = new Map(counts.map((entry) => [String(entry._id), entry]));
+  res.json({ data: { items: batches.filter((batch) => byBatch.has(String(batch._id))).map((batch) => ({ id: String(batch._id), name: batch.name, courseName: batch.course?.name || "Course", startDate: batch.startDate, total: byBatch.get(String(batch._id)).total, pending: byBatch.get(String(batch._id)).pending })) }, error: null });
+}
 export async function listPaymentBatches(req, res) {
   const [batches, counts] = await Promise.all([
     Batch.find().populate("course", "name").sort({ startDate: -1 }).lean(),

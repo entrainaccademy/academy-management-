@@ -356,7 +356,7 @@ export function AdmissionManagement({ title = "Admissions", canManage, enquiryId
         <DialogContent className="max-w-3xl">
           <DialogHeader><DialogTitle>New admission</DialogTitle><DialogDescription>Search first to avoid creating a duplicate student profile.</DialogDescription></DialogHeader>
           <form key={`${enquiry?.id || "manual"}-${prefillStudent}-${studentMode}`} onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
-            <DialogBody className="grid gap-x-4 gap-y-5 sm:grid-cols-2">
+            <DialogBody className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
               <div className="flex gap-6 text-sm sm:col-span-2">
                 <label className="flex items-center gap-2"><input type="radio" checked={studentMode === "existing"} onChange={() => setStudentMode("existing")} className="accent-primary" />Existing student</label>
                 <label className="flex items-center gap-2"><input type="radio" checked={studentMode === "new"} onChange={() => setStudentMode("new")} className="accent-primary" />New student</label>

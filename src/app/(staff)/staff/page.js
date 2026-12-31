@@ -51,7 +51,7 @@ export default async function StaffHome() {
       <Stat icon={ClipboardList} label="Registration forms pending" value={m.pendingRegistrations} detail={`${m.registrationsToReview} submitted, ready to review`} tone="bg-[#fdf3d8] border-[#f5e2a8] text-amber-700" href={has("registrations.read") ? "/staff/registrations" : undefined} />
     </div>
 
-    <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)]">
+    <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(320px,1fr)]">
       <div className="space-y-5">
         <Card title="Current batches" href={has("batches.read") ? "/staff/batches" : undefined}>
           {batches.length ? <Table className="min-w-[520px]"><TableHeader><TableRow className="hover:bg-stone-50"><TableHead className="pl-5">Batch</TableHead><TableHead>Starts</TableHead><TableHead>Seats filled</TableHead><TableHead className="pr-5">Status</TableHead></TableRow></TableHeader><TableBody>{batches.map((batch) => {

@@ -357,7 +357,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
       ) : !selected ? (
         <>
           <PageHeader title={title} />
-          <div className="mb-4 grid gap-4 sm:grid-cols-3">
+          <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-3">
             {[["Fees on this page", totals.fee, "bg-[#fff1e7] border-[#fed7aa]"], ["Collected on this page", totals.paid, "bg-[#eef3e6] border-[#d6e2c3]"], ["Balance on this page", totals.due, "bg-[#fde9e3] border-[#f8cfc4]"]].map(([label, value, tone]) => <div key={label} className={`rounded-2xl border p-4 shadow-sm ${tone}`}><p className="text-sm font-medium text-stone-700">{label}</p><p className="mt-1 font-sans text-2xl font-semibold text-stone-900">{money(value)}</p></div>)}
           </div>
           <section className="flex h-[calc(100dvh-21rem)] min-h-96 flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
@@ -496,7 +496,7 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
                     <TableBody>{dailyData.items.map((item) => <TableRow key={item.id}>{dailyColumns.map(([header, pick]) => <TableCell key={header}>{pick(item)}</TableCell>)}</TableRow>)}</TableBody>
                   </Table>
                 </div>
-                <div className="grid gap-2 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   {dailySummary().map(([label, value]) => <div key={label} className="rounded-lg border border-stone-200 bg-stone-50 p-3"><p className="text-xs text-stone-500">{label}</p><p className="mt-1 font-semibold text-stone-900">{value}</p></div>)}
                 </div>
               </>

@@ -53,9 +53,15 @@ button, input, select { font: inherit; }
 
 /* Scrollbars stay visible below the sm breakpoint so a horizontally-scrollable table on a phone
    has a visual hint that there's more to see — hiding them everywhere made wide tables look cut
-   off rather than scrollable on touch devices. */
+   off rather than scrollable on touch devices. Styled explicitly (not just scrollbar-width, which
+   Safari/older Chromium ignore) so the hint actually renders on every mobile browser. */
 @media (min-width: 640px) {
   .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
 }
-.no-scrollbar { scrollbar-width: thin; }
+@media (max-width: 639px) {
+  .no-scrollbar { scrollbar-width: thin; }
+  .no-scrollbar::-webkit-scrollbar { display: block; height: 6px; width: 6px; }
+  .no-scrollbar::-webkit-scrollbar-track { background: transparent; }
+  .no-scrollbar::-webkit-scrollbar-thumb { background: #d6d3d1; border-radius: 9999px; }
+}

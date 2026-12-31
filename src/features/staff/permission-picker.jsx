@@ -37,7 +37,7 @@ export function PermissionPicker({ available, selected }) {
           if (!items.length) return null;
           const all = items.every(([key]) => chosen.has(key));
           return (
-            <div key={group.label} className="grid gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-[170px_1fr] sm:items-center">
+            <div key={group.label} className="grid grid-cols-1 gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-[170px_1fr] sm:items-center">
               <label className="flex items-center gap-2 text-sm font-semibold text-stone-900"><input type="checkbox" className="accent-primary" checked={all} onChange={() => setGroup(group, !all)} aria-label={`All ${group.label} permissions`} />{group.label}</label>
               <div className="flex flex-wrap gap-x-5 gap-y-1.5">
                 {items.map(([key, text]) => <label key={key} className="flex items-center gap-2 text-sm text-stone-700"><input type="checkbox" className="accent-primary" checked={chosen.has(key)} onChange={() => toggle(key)} />{text}</label>)}
