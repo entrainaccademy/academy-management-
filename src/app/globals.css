@@ -51,5 +51,11 @@ button, input, select { font: inherit; }
 .terms td { padding: 0.2rem 0; vertical-align: top; }
 .terms td:first-child { width: 45%; font-weight: 600; }
 
-.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
-.no-scrollbar::-webkit-scrollbar { display: none; }
+/* Scrollbars stay visible below the sm breakpoint so a horizontally-scrollable table on a phone
+   has a visual hint that there's more to see — hiding them everywhere made wide tables look cut
+   off rather than scrollable on touch devices. */
+@media (min-width: 640px) {
+  .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+.no-scrollbar { scrollbar-width: thin; }

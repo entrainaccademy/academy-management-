@@ -490,8 +490,8 @@ export function PaymentManagement({ title = "Payments", canManage, canRefund }) 
             </div>
             {dailyLoading ? <TableSkeleton columns={9} /> : dailyData?.items.length ? (
               <>
-                <div className="max-h-[50vh] overflow-auto rounded-lg border border-stone-200">
-                  <Table className="min-w-[760px]">
+                <div className="flex max-h-[50vh] flex-col overflow-hidden rounded-lg border border-stone-200">
+                  <Table showScrollbar className="min-w-[760px]">
                     <TableHeader><TableRow className="hover:bg-stone-50">{dailyColumns.map(([header]) => <TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader>
                     <TableBody>{dailyData.items.map((item) => <TableRow key={item.id}>{dailyColumns.map(([header, pick]) => <TableCell key={header}>{pick(item)}</TableCell>)}</TableRow>)}</TableBody>
                   </Table>

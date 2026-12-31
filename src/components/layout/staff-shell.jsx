@@ -86,7 +86,7 @@ export function StaffShell({ user, children }) {
         <div className="flex min-w-0 items-center gap-3"><button type="button" onClick={() => setMobileOpen(true)} aria-label="Open menu" className="rounded-md p-2 text-stone-600 hover:bg-stone-100 md:hidden"><Menu size={20} /></button><span className="hidden text-sm text-stone-400 sm:inline">Workspace</span><ChevronRight size={14} className="hidden text-stone-300 sm:inline" aria-hidden="true" /><span className="truncate text-sm font-semibold text-stone-800">{pageTitle}</span></div>
         <div className="flex items-center gap-3 sm:gap-5">{(user.permissions.includes("*") || user.permissions.includes("search.use")) && <Link href="/staff/search" className="hidden items-center gap-2 rounded-lg border border-stone-200 bg-stone-50 px-3 py-2 text-xs text-stone-500 hover:border-stone-300 hover:bg-white lg:flex" title="Search students and records"><Search size={15} aria-hidden="true" /><span>Search records</span></Link>}</div>
       </header>
-      <main className="no-scrollbar min-h-0 flex-1 overflow-y-auto"><div className="w-full px-6 pb-6 pt-7 sm:px-9">{children}</div></main>
+      <main className="no-scrollbar min-h-0 flex-1 overflow-y-auto overflow-x-hidden"><div className="w-full min-w-0 px-6 pb-6 pt-7 sm:px-9">{children}</div></main>
     </div>
   </div>;
 }

@@ -26,7 +26,7 @@ function DialogContent({ className, children, showClose = true, ...props }) {
 }
 
 function DialogHeader({ className, ...props }) { return <div data-slot="dialog-header" className={cn("border-b border-stone-200 px-6 py-5 pr-14", className)} {...props} />; }
-function DialogBody({ className, ...props }) { return <div data-slot="dialog-body" className={cn("overflow-y-auto px-6 py-6", className)} {...props} />; }
+function DialogBody({ className, ...props }) { return <div data-slot="dialog-body" className={cn("min-w-0 overflow-y-auto overflow-x-hidden px-6 py-6", className)} {...props} />; }
 function DialogFooter({ className, ...props }) { return <div data-slot="dialog-footer" className={cn("flex items-center justify-end gap-3 border-t border-stone-200 px-6 py-4", className)} {...props} />; }
 function DialogTitle({ className, ...props }) { return <DialogPrimitive.Title data-slot="dialog-title" className={cn("text-lg font-semibold text-stone-900", className)} {...props} />; }
 function DialogDescription({ className, ...props }) { return <DialogPrimitive.Description data-slot="dialog-description" className={cn("mt-1 text-sm text-stone-500", className)} {...props} />; }
